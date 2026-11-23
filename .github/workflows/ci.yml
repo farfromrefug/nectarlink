@@ -2,10 +2,9 @@
 # Additional permission: LICENSES/APP-STORE-EXCEPTION.md
 name: CI
 
+# Fork only: run by hand (Actions > CI > Run workflow), not on every push and
+# pull request. Upstream runs it on both.
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
     inputs:
       pr_scope:
