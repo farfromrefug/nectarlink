@@ -8,6 +8,21 @@ change things that need a step from you, and its notes say so.
 
 ### New
 
+- **Delete, mark unread and select conversations and messages.** Right-click a conversation (or
+  press and hold on a touch screen) in Messages for **Mark as unread** and **Delete**. A message
+  has **Copy text**, **Mark as unread** (**Mark 3 messages as unread** for a selection) and **Delete message** in its own menu, and
+  the open conversation has **Mark as unread** and **Delete** in its **More** menu. **Select** (or
+  Ctrl+click, Cmd+click on a Mac) picks several, Shift+click a range, **Esc** lets go, and a toolbar
+  shows how many with what to do with them. This is on the PC only: the phone keeps every
+  conversation and message. A deleted conversation shows again, with only what is newer, when a
+  text arrives.
+- **Copy, save and share a picture from a conversation.** The picture viewer in Messages has
+  **Copy image**, **Save as…** and, on Windows and on a Mac, **Share** (the system's share sheet).
+- **Messages stays where you were.** Choosing an unread conversation low in the list no longer
+  sends the list back to the top, and opening a conversation no longer makes its messages blink
+  and jump while it loads: a conversation opens at its newest message once, and older messages
+  loaded above, a picture arriving or a new text don't move what you are reading. A picture in a
+  conversation now shows in a frame of one size (cropped to it; **click it** to see it whole).
 - **Nectar Island on the Mac.** The pill for calls, transfers and new notifications sits just
   below the menu bar, on every Space, and stays when another app is in front or NectarLink has no
   window open. It doesn't show over full-screen apps.
