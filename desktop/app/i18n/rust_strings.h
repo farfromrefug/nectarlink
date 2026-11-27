@@ -560,6 +560,10 @@ static const char *const nectarlink_rust_strings[] = {
     QT_TRANSLATE_NOOP("Messages", "Couldn't send that reply. The notification may have been dismissed on your phone."), // desktop/app/src/messages.rs
     QT_TRANSLATE_NOOP("Messages", "Messages are turned off for this phone."), // desktop/app/src/messages.rs
     QT_TRANSLATE_NOOP("Messages", "Notifications are turned off for this phone."), // desktop/app/src/messages.rs
+    QT_TRANSLATE_NOOP("Messages", "Couldn't delete on the phone: it doesn't delete texts for this PC. It was removed from this PC only."), // desktop/app/src/messages.rs
+    QT_TRANSLATE_NOOP("Messages", "Couldn't delete on the phone: it isn't connected. It was removed from this PC only."), // desktop/app/src/messages.rs
+    QT_TRANSLATE_NOOP("Messages", "Couldn't delete on the phone: its messages refused the change (some phones don't allow it). It was removed from this PC only."), // desktop/app/src/messages.rs
+    QT_TRANSLATE_NOOP("Messages", "Couldn't delete on the phone: messages are turned off for this PC there. It was removed from this PC only."), // desktop/app/src/messages.rs
     QT_TRANSLATE_NOOP("Messages", "Only image or voice-note audio files can be attached."), // desktop/app/src/messages.rs
     QT_TRANSLATE_NOOP("Messages", "Picture saved."), // desktop/app/src/bridge/messages.rs
     QT_TRANSLATE_NOOP("Messages", "That attachment or message is too large (MMS supports up to 900 KB)."), // desktop/app/src/messages.rs
