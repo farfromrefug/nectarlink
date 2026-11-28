@@ -66,6 +66,7 @@ static const char *const nectarlink_rust_strings[] = {
     QT_TRANSLATE_NOOP("Calls", "This phone doesn't let NectarLink reach its calls' sound."), // desktop/app/src/call_audio.rs
     QT_TRANSLATE_NOOP("Calls", "Unknown caller"), // desktop/app/src/bridge/calls.rs
     QT_TRANSLATE_NOOP("Calls", "Windows keeps NectarLink off the microphone. Turn on Settings › Privacy & security › Microphone › Let desktop apps access your microphone, then try again."), // desktop/app/src/call_audio.rs
+    QT_TRANSLATE_NOOP("Calls", "macOS keeps NectarLink off the microphone. Turn on System Settings › Privacy & Security › Microphone › NectarLink, then try again."), // desktop/app/src/call_audio.rs
     QT_TRANSLATE_NOOP("Clipboard", "Copied from %1"), // desktop/app/src/clipboard.rs
     QT_TRANSLATE_NOOP("Clipboard", "Copied from %1."), // desktop/app/src/clipboard.rs
     QT_TRANSLATE_NOOP("Clipboard", "Copied to clipboard"), // desktop/app/src/clipboard.rs
@@ -397,6 +398,10 @@ static const char *const nectarlink_rust_strings[] = {
     QT_TRANSLATE_NOOP("Media", "That player can't do that."), // desktop/app/src/media.rs
     QT_TRANSLATE_NOOP("Media", "That player isn't playing anymore."), // desktop/app/src/media.rs
     QT_TRANSLATE_NOOP("Messages", "Attachment is %1 (MMS supports up to 900 KB)"), // desktop/app/src/messages.rs
+    QT_TRANSLATE_NOOP("Messages", "Couldn't delete on the phone: it doesn't delete texts for this PC. It was removed from this PC only."), // desktop/app/src/messages.rs
+    QT_TRANSLATE_NOOP("Messages", "Couldn't delete on the phone: it isn't connected. It was removed from this PC only."), // desktop/app/src/messages.rs
+    QT_TRANSLATE_NOOP("Messages", "Couldn't delete on the phone: its messages refused the change (some phones don't allow it). It was removed from this PC only."), // desktop/app/src/messages.rs
+    QT_TRANSLATE_NOOP("Messages", "Couldn't delete on the phone: messages are turned off for this PC there. It was removed from this PC only."), // desktop/app/src/messages.rs
     QT_TRANSLATE_NOOP("Messages", "Group texts can't be sent from the PC yet."), // desktop/app/src/messages.rs
     QT_TRANSLATE_NOOP("Messages", "Only image or voice-note audio files can be attached."), // desktop/app/src/messages.rs
     QT_TRANSLATE_NOOP("Messages", "Picture saved."), // desktop/app/src/bridge/messages.rs
@@ -612,6 +617,18 @@ static const char *const nectarlink_rust_strings[] = {
     QT_TRANSLATE_NOOP("Updater", "The update is installed. Restart NectarLink to use it."), // desktop/app/src/updater.rs
     QT_TRANSLATE_NOOP("Updater", "Update now, or later from Settings."), // desktop/app/src/updater.rs
     QT_TRANSLATE_NOOP("Updater", "Your phone reconnects on its own."), // desktop/app/src/updater.rs
+    QT_TRANSLATE_NOOP("Webcam", "Allow NectarLink Webcam in System Settings > General > Login Items & Extensions > Camera Extensions, then try again."), // desktop/app/src/mac/vcam.rs
+    QT_TRANSLATE_NOOP("Webcam", "Move NectarLink.app to the Applications folder, then try again."), // desktop/app/src/mac/vcam.rs
     QT_TRANSLATE_NOOP("Webcam", "Starting camera on %1…"), // desktop/app/src/bridge/webcam.rs
     QT_TRANSLATE_NOOP("Webcam", "Streaming %1 × %2 · %3 fps from %4"), // desktop/app/src/bridge/webcam.rs
+    QT_TRANSLATE_NOOP("Webcam", "The camera extension isn't inside this copy of NectarLink.app."), // desktop/app/src/mac/vcam.rs
+    QT_TRANSLATE_NOOP("Webcam", "The camera extension request failed (%1)."), // desktop/app/src/mac/vcam.rs
+    QT_TRANSLATE_NOOP("Webcam", "The camera extension request failed: %1"), // desktop/app/src/mac/vcam.rs
+    QT_TRANSLATE_NOOP("Webcam", "The camera extension request was canceled."), // desktop/app/src/mac/vcam.rs
+    QT_TRANSLATE_NOOP("Webcam", "The camera extension wasn't approved in time. Click Set up again, then turn on NectarLink Webcam in System Settings > General > Login Items & Extensions > Camera Extensions."), // desktop/app/src/mac/vcam.rs
+    QT_TRANSLATE_NOOP("Webcam", "The camera extension will be ready after you restart your Mac."), // desktop/app/src/mac/vcam.rs
+    QT_TRANSLATE_NOOP("Webcam", "This NectarLink build isn't allowed to install the camera extension (missing the system-extension entitlement or provisioning profile). Install the official signed NectarLink release."), // desktop/app/src/mac/vcam.rs
+    QT_TRANSLATE_NOOP("Webcam", "This copy of NectarLink doesn't include the camera extension. Install NectarLink from its DMG into the Applications folder."), // desktop/app/src/mac/vcam.rs
+    QT_TRANSLATE_NOOP("Webcam", "Waiting for your approval: turn on NectarLink Webcam in System Settings > General > Login Items & Extensions > Camera Extensions."), // desktop/app/src/mac/vcam.rs
+    QT_TRANSLATE_NOOP("Webcam", "macOS rejected the camera extension: %1"), // desktop/app/src/mac/vcam.rs
 };

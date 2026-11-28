@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! What was done with conversations on this PC: deleted, marked unread. The
-//! phone is never asked, so this is a layer over what the phone lists: the
-//! conversations and messages are still on the phone. Kept by device in
+//! What was done with conversations on this PC: deleted, marked unread. This
+//! is a layer over what the phone lists: the phone is asked to delete (only
+//! when the user chose it, each time) or to mark unread (only when read state
+//! is synced) as well, and a phone that can't or won't leaves its
+//! conversations and messages as they were. Kept by device in
 //! `messages-local.json` in the data folder, and dropped with the phone.
 //!
 //! Dates are the phone's, from the conversation's latest message. A mark
@@ -97,11 +99,6 @@ impl Local {
 
     pub fn is_marked_unread(&self, thread: &str) -> bool {
         self.unread.contains(thread)
-    }
-
-    /// The conversations marked unread.
-    pub fn marked_unread(&self) -> impl Iterator<Item = &str> {
-        self.unread.iter().map(String::as_str)
     }
 
     /// Forgets what newer messages made stale, given the conversations as listed
@@ -268,7 +265,6 @@ mod tests {
         local.mark_unread("7");
         local.mark_unread("chat:a:b");
         assert!(local.is_marked_unread("7"));
-        assert_eq!(local.marked_unread().collect::<Vec<_>>(), ["7", "chat:a:b"]);
         assert!(local.clear_unread("7"));
         assert!(!local.clear_unread("7"));
         assert!(!local.is_marked_unread("7"));
