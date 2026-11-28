@@ -53,6 +53,8 @@ pub mod qobject {
         #[qproperty(bool, tray_one_colour, cxx_name = "trayOneColour")]
         /// Log more (the USB cable, the connection, the call's sound).
         #[qproperty(bool, detailed_log, cxx_name = "detailedLog")]
+        /// Use this computer's own contacts (the Mac's Contacts) as well as the phone's.
+        #[qproperty(bool, local_contacts_system, cxx_name = "localContactsSystem")]
         /// Send what's copied on this PC to connected phones.
         #[qproperty(bool, auto_clipboard)]
         /// Keep the last 50 synced clips in encrypted local history.
@@ -437,6 +439,7 @@ pub struct PreferencesRust {
     close_to_tray: bool,
     tray_one_colour: bool,
     detailed_log: bool,
+    local_contacts_system: bool,
     auto_clipboard: bool,
     clipboard_history: bool,
     suggest_clipboard_actions: bool,
@@ -555,6 +558,7 @@ impl cxx_qt::Initialize for qobject::Preferences {
         self.as_mut().set_close_to_tray(settings.close_to_tray);
         self.as_mut().set_tray_one_colour(settings.tray_one_colour);
         self.as_mut().set_detailed_log(settings.detailed_log);
+        self.as_mut().set_local_contacts_system(settings.local_contacts_system);
         self.as_mut().set_auto_clipboard(settings.auto_clipboard);
         crate::clipboard::set_auto_send(settings.auto_clipboard);
         self.as_mut().set_clipboard_history(settings.clipboard_history);
@@ -701,6 +705,12 @@ impl cxx_qt::Initialize for qobject::Preferences {
         self.as_mut()
             .on_detailed_log_changed(|p| {
                 crate::logging::set_detailed(p.detailed_log);
+                p.save();
+            })
+            .release();
+        self.as_mut()
+            .on_local_contacts_system_changed(|p| {
+                crate::local_contacts::configure(p.local_contacts_system);
                 p.save();
             })
             .release();
@@ -1507,6 +1517,7 @@ impl qobject::Preferences {
             // Whatever is saved now is the choice, not the old default.
             tray_icon_default_applied: true,
             detailed_log: p.detailed_log,
+            local_contacts_system: p.local_contacts_system,
             auto_clipboard: p.auto_clipboard,
             clipboard_history: p.clipboard_history,
             suggest_clipboard_actions: p.suggest_clipboard_actions,
