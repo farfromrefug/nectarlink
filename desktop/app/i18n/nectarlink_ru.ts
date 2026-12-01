@@ -8558,6 +8558,26 @@ What it needs
         <source>To text a group, update NectarLink on the phone.</source>
         <translation>Чтобы написать группе, обновите NectarLink на телефоне.</translation>
     </message>
+    <message>
+        <location filename="rust_strings.h" line="416"/>
+        <source>Couldn&apos;t delete on the phone: it doesn&apos;t delete texts for this PC. It was removed from this PC only.</source>
+        <translation>Не удалось удалить на телефоне: он не удаляет сообщения для этого ПК. Удалено только с этого ПК.</translation>
+    </message>
+    <message>
+        <location filename="rust_strings.h" line="417"/>
+        <source>Couldn&apos;t delete on the phone: it isn&apos;t connected. It was removed from this PC only.</source>
+        <translation>Не удалось удалить на телефоне: он не подключён. Удалено только с этого ПК.</translation>
+    </message>
+    <message>
+        <location filename="rust_strings.h" line="418"/>
+        <source>Couldn&apos;t delete on the phone: its messages refused the change (some phones don&apos;t allow it). It was removed from this PC only.</source>
+        <translation>Не удалось удалить на телефоне: его сообщения отклонили изменение (некоторые телефоны это не разрешают). Удалено только с этого ПК.</translation>
+    </message>
+    <message>
+        <location filename="rust_strings.h" line="419"/>
+        <source>Couldn&apos;t delete on the phone: messages are turned off for this PC there. It was removed from this PC only.</source>
+        <translation>Не удалось удалить на телефоне: сообщения там отключены для этого ПК. Удалено только с этого ПК.</translation>
+    </message>
 </context>
 <context>
     <name>MessagesPage</name>
@@ -9106,6 +9126,31 @@ What it needs
         <location filename="../qml/pages/MessagesPage.qml" line="1248"/>
         <source>Add recipient</source>
         <translation>Добавить получателя</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/MessagesPage.qml" line="2214"/>
+        <source>Also deletes it from your phone&apos;s messages. This can&apos;t be undone.</source>
+        <translation>Также удаляет из сообщений на вашем телефоне. Это нельзя отменить.</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/MessagesPage.qml" line="2192"/>
+        <source>Choose where to delete. Deleting on the phone can&apos;t be undone.</source>
+        <translation>Выберите, где удалить. Удаление на телефоне нельзя отменить.</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/MessagesPage.qml" line="2205"/>
+        <source>Delete here and on the phone</source>
+        <translation>Удалить здесь и на телефоне</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/MessagesPage.qml" line="2229"/>
+        <source>It stays on your phone.</source>
+        <translation>Остаётся на вашем телефоне.</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/MessagesPage.qml" line="2221"/>
+        <source>Remove from this PC only</source>
+        <translation>Удалить только с этого ПК</translation>
     </message>
 </context>
 <context>
@@ -16534,6 +16579,16 @@ What it needs
         <location filename="../qml/pages/SettingsPage.qml" line="4514"/>
         <source>Lock PC when phone moves away</source>
         <translation>Блокировать ПК, когда телефон отдаляется</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/SettingsPage.qml" line="1937"/>
+        <source>Reading a conversation here marks it read on the phone, and marking it unread here marks it unread there. Messaging apps such as Google Messages keep their own state too, so their badge may not change.</source>
+        <translation>Разговор, прочитанный здесь, отмечается прочитанным на телефоне, а отмеченный здесь непрочитанным становится непрочитанным и там. Приложения для сообщений, например Google Сообщения, хранят и своё состояние, поэтому их счётчик может не измениться.</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/SettingsPage.qml" line="1935"/>
+        <source>Sync read state with the phone</source>
+        <translation>Синхронизировать статус прочтения с телефоном</translation>
     </message>
 </context>
 <context>

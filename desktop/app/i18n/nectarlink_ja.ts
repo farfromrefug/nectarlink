@@ -8539,6 +8539,26 @@ Windows のあらゆるアプリからスマートフォンのカメラを起動
         <source>To text a group, update NectarLink on the phone.</source>
         <translation>グループにメッセージを送るには、スマートフォンの NectarLink をアップデートしてください。</translation>
     </message>
+    <message>
+        <location filename="rust_strings.h" line="416"/>
+        <source>Couldn&apos;t delete on the phone: it doesn&apos;t delete texts for this PC. It was removed from this PC only.</source>
+        <translation>スマートフォン側で削除できませんでした。このPC向けのメッセージ削除に対応していません。このPCからのみ削除しました。</translation>
+    </message>
+    <message>
+        <location filename="rust_strings.h" line="417"/>
+        <source>Couldn&apos;t delete on the phone: it isn&apos;t connected. It was removed from this PC only.</source>
+        <translation>スマートフォン側で削除できませんでした。接続されていません。このPCからのみ削除しました。</translation>
+    </message>
+    <message>
+        <location filename="rust_strings.h" line="418"/>
+        <source>Couldn&apos;t delete on the phone: its messages refused the change (some phones don&apos;t allow it). It was removed from this PC only.</source>
+        <translation>スマートフォン側で削除できませんでした。メッセージ側が変更を拒否しました（許可しない機種があります）。このPCからのみ削除しました。</translation>
+    </message>
+    <message>
+        <location filename="rust_strings.h" line="419"/>
+        <source>Couldn&apos;t delete on the phone: messages are turned off for this PC there. It was removed from this PC only.</source>
+        <translation>スマートフォン側で削除できませんでした。そのスマートフォンでこのPCのメッセージ機能がオフになっています。このPCからのみ削除しました。</translation>
+    </message>
 </context>
 <context>
     <name>MessagesPage</name>
@@ -9071,6 +9091,31 @@ Windows のあらゆるアプリからスマートフォンのカメラを起動
         <location filename="../qml/pages/MessagesPage.qml" line="1248"/>
         <source>Add recipient</source>
         <translation>宛先を追加</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/MessagesPage.qml" line="2214"/>
+        <source>Also deletes it from your phone&apos;s messages. This can&apos;t be undone.</source>
+        <translation>スマートフォンのメッセージからも削除します。元に戻せません。</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/MessagesPage.qml" line="2192"/>
+        <source>Choose where to delete. Deleting on the phone can&apos;t be undone.</source>
+        <translation>削除する場所を選んでください。スマートフォン側の削除は元に戻せません。</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/MessagesPage.qml" line="2205"/>
+        <source>Delete here and on the phone</source>
+        <translation>こことスマートフォンで削除</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/MessagesPage.qml" line="2229"/>
+        <source>It stays on your phone.</source>
+        <translation>スマートフォンには残ります。</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/MessagesPage.qml" line="2221"/>
+        <source>Remove from this PC only</source>
+        <translation>このPCからのみ削除</translation>
     </message>
 </context>
 <context>
@@ -16475,6 +16520,16 @@ Windows のあらゆるアプリからスマートフォンのカメラを起動
         <location filename="../qml/pages/SettingsPage.qml" line="4514"/>
         <source>Lock PC when phone moves away</source>
         <translation>スマートフォンが離れたらPCをロック</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/SettingsPage.qml" line="1937"/>
+        <source>Reading a conversation here marks it read on the phone, and marking it unread here marks it unread there. Messaging apps such as Google Messages keep their own state too, so their badge may not change.</source>
+        <translation>ここで会話を読むとスマートフォンでも既読になり、ここで未読にするとスマートフォンでも未読になります。Google メッセージなどのメッセージアプリは独自の状態も持つため、バッジが変わらないことがあります。</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/SettingsPage.qml" line="1935"/>
+        <source>Sync read state with the phone</source>
+        <translation>既読状態をスマートフォンと同期</translation>
     </message>
 </context>
 <context>

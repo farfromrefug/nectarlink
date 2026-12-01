@@ -8571,6 +8571,26 @@ Neler gerekir
         <source>To text a group, update NectarLink on the phone.</source>
         <translation>Bir gruba mesaj göndermek için telefondaki NectarLink&apos;i güncelleyin.</translation>
     </message>
+    <message>
+        <location filename="rust_strings.h" line="416"/>
+        <source>Couldn&apos;t delete on the phone: it doesn&apos;t delete texts for this PC. It was removed from this PC only.</source>
+        <translation>Telefonda silinemedi: telefon bu bilgisayar için mesaj silmiyor. Yalnızca bu bilgisayardan kaldırıldı.</translation>
+    </message>
+    <message>
+        <location filename="rust_strings.h" line="417"/>
+        <source>Couldn&apos;t delete on the phone: it isn&apos;t connected. It was removed from this PC only.</source>
+        <translation>Telefonda silinemedi: telefon bağlı değil. Yalnızca bu bilgisayardan kaldırıldı.</translation>
+    </message>
+    <message>
+        <location filename="rust_strings.h" line="418"/>
+        <source>Couldn&apos;t delete on the phone: its messages refused the change (some phones don&apos;t allow it). It was removed from this PC only.</source>
+        <translation>Telefonda silinemedi: mesajları değişikliği reddetti (bazı telefonlar buna izin vermez). Yalnızca bu bilgisayardan kaldırıldı.</translation>
+    </message>
+    <message>
+        <location filename="rust_strings.h" line="419"/>
+        <source>Couldn&apos;t delete on the phone: messages are turned off for this PC there. It was removed from this PC only.</source>
+        <translation>Telefonda silinemedi: orada mesajlar bu bilgisayar için kapalı. Yalnızca bu bilgisayardan kaldırıldı.</translation>
+    </message>
 </context>
 <context>
     <name>MessagesPage</name>
@@ -9103,6 +9123,31 @@ Neler gerekir
         <location filename="../qml/pages/MessagesPage.qml" line="1248"/>
         <source>Add recipient</source>
         <translation>Alıcı ekle</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/MessagesPage.qml" line="2214"/>
+        <source>Also deletes it from your phone&apos;s messages. This can&apos;t be undone.</source>
+        <translation>Telefonunuzun mesajlarından da siler. Bu geri alınamaz.</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/MessagesPage.qml" line="2192"/>
+        <source>Choose where to delete. Deleting on the phone can&apos;t be undone.</source>
+        <translation>Nerede silineceğini seçin. Telefonda silme geri alınamaz.</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/MessagesPage.qml" line="2205"/>
+        <source>Delete here and on the phone</source>
+        <translation>Burada ve telefonda sil</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/MessagesPage.qml" line="2229"/>
+        <source>It stays on your phone.</source>
+        <translation>Telefonunuzda kalır.</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/MessagesPage.qml" line="2221"/>
+        <source>Remove from this PC only</source>
+        <translation>Yalnızca bu bilgisayardan kaldır</translation>
     </message>
 </context>
 <context>
@@ -16535,6 +16580,16 @@ Neler gerekir
         <location filename="../qml/pages/SettingsPage.qml" line="4514"/>
         <source>Lock PC when phone moves away</source>
         <translation>Telefon uzaklaşınca bilgisayarı kilitle</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/SettingsPage.qml" line="1937"/>
+        <source>Reading a conversation here marks it read on the phone, and marking it unread here marks it unread there. Messaging apps such as Google Messages keep their own state too, so their badge may not change.</source>
+        <translation>Burada okunan bir konuşma telefonda da okundu olarak işaretlenir; burada okunmadı olarak işaretlenen konuşma orada da okunmadı olur. Google Mesajlar gibi mesajlaşma uygulamaları kendi durumunu da tuttuğundan rozetleri değişmeyebilir.</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/SettingsPage.qml" line="1935"/>
+        <source>Sync read state with the phone</source>
+        <translation>Okunma durumunu telefonla eşitle</translation>
     </message>
 </context>
 <context>

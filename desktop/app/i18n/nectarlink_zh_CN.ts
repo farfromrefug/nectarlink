@@ -8575,6 +8575,26 @@ What it needs
         <source>To text a group, update NectarLink on the phone.</source>
         <translation>要给群组发短信，请更新手机上的 NectarLink。</translation>
     </message>
+    <message>
+        <location filename="rust_strings.h" line="416"/>
+        <source>Couldn&apos;t delete on the phone: it doesn&apos;t delete texts for this PC. It was removed from this PC only.</source>
+        <translation>无法在手机上删除：手机不为此电脑删除短信。仅已从此电脑移除。</translation>
+    </message>
+    <message>
+        <location filename="rust_strings.h" line="417"/>
+        <source>Couldn&apos;t delete on the phone: it isn&apos;t connected. It was removed from this PC only.</source>
+        <translation>无法在手机上删除：手机未连接。仅已从此电脑移除。</translation>
+    </message>
+    <message>
+        <location filename="rust_strings.h" line="418"/>
+        <source>Couldn&apos;t delete on the phone: its messages refused the change (some phones don&apos;t allow it). It was removed from this PC only.</source>
+        <translation>无法在手机上删除：其短信拒绝了此更改（有些手机不允许）。仅已从此电脑移除。</translation>
+    </message>
+    <message>
+        <location filename="rust_strings.h" line="419"/>
+        <source>Couldn&apos;t delete on the phone: messages are turned off for this PC there. It was removed from this PC only.</source>
+        <translation>无法在手机上删除：手机上已对此电脑关闭短信。仅已从此电脑移除。</translation>
+    </message>
 </context>
 <context>
     <name>MessagesPage</name>
@@ -9107,6 +9127,31 @@ What it needs
         <location filename="../qml/pages/MessagesPage.qml" line="1248"/>
         <source>Add recipient</source>
         <translation>添加收件人</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/MessagesPage.qml" line="2214"/>
+        <source>Also deletes it from your phone&apos;s messages. This can&apos;t be undone.</source>
+        <translation>同时从手机的短信中删除。此操作无法撤销。</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/MessagesPage.qml" line="2192"/>
+        <source>Choose where to delete. Deleting on the phone can&apos;t be undone.</source>
+        <translation>选择删除的位置。在手机上删除无法撤销。</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/MessagesPage.qml" line="2205"/>
+        <source>Delete here and on the phone</source>
+        <translation>在此处和手机上删除</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/MessagesPage.qml" line="2229"/>
+        <source>It stays on your phone.</source>
+        <translation>仍保留在手机上。</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/MessagesPage.qml" line="2221"/>
+        <source>Remove from this PC only</source>
+        <translation>仅从此电脑移除</translation>
     </message>
 </context>
 <context>
@@ -16539,6 +16584,16 @@ What it needs
         <location filename="../qml/pages/SettingsPage.qml" line="4514"/>
         <source>Lock PC when phone moves away</source>
         <translation>手机离开时锁定电脑</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/SettingsPage.qml" line="1937"/>
+        <source>Reading a conversation here marks it read on the phone, and marking it unread here marks it unread there. Messaging apps such as Google Messages keep their own state too, so their badge may not change.</source>
+        <translation>在这里读过的对话会在手机上也标为已读，在这里标为未读则在手机上也标为未读。Google 信息等短信应用还有自己的状态，所以它们的角标可能不变。</translation>
+    </message>
+    <message>
+        <location filename="../qml/pages/SettingsPage.qml" line="1935"/>
+        <source>Sync read state with the phone</source>
+        <translation>与手机同步已读状态</translation>
     </message>
 </context>
 <context>
