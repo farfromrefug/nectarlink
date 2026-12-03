@@ -1843,6 +1843,8 @@ object Elevated {
 
     private const val POINTER_START_MS = 5_000L
     private const val POINTER_WHERE_MS = 2_000L
+    /** Changing the phone's messages is a few shell commands, and a long conversation takes a while. */
+    private const val SMS_WRITE_MS = 30_000L
     private const val SECONDARY_APPS_TIMEOUT_MS = 5_000
     private const val MAX_APP_USER = 100_000
     private const val MAX_SECONDARY_APPS_LINES = 4096
