@@ -94,10 +94,35 @@ QtObject {
     property int quitAppCalls: 0
     property int quitNowCalls: 0
     property var islandMenuAt: null
+    property var islandTransferMenuAt: null
+    property string islandTransferMenuAction: ""
     function liveWork() { return liveWorkJson }
     function hasTray() { return trayAvailable }
     function isQuitting() { return false }
     function quitApp() { quitAppCalls++ }
     function quitNow() { quitNowCalls++ }
     function showIslandMenu(x, y) { islandMenuAt = { x: x, y: y } }
+    function showIslandTransferMenu(x, y) {
+        islandTransferMenuAt = { x: x, y: y }
+        return islandTransferMenuAction
+    }
+
+    // Settings' device cards and Permissions (#293).
+    property int togglesRevision: 0
+    // By device ID: [{ name, on }], and what peerPermissions reports.
+    property var deviceTogglesFor: ({})
+    property var peerPermissionsFor: ({})
+    // "<device>|<what>" for each Ask on phone.
+    property var asks: []
+    function deviceToggles(device) { return deviceTogglesFor[device] || [] }
+    function setDeviceToggle(device, name, on) {
+        const next = Object.assign({}, deviceTogglesFor)
+        next[device] = (next[device] || []).map((t) => t.name === name ? { name: name, on: on } : t)
+        deviceTogglesFor = next
+        togglesRevision++
+    }
+    function peerPermissions(device) { return JSON.stringify(peerPermissionsFor[device] || {}) }
+    function askPeer(device, what) { asks = asks.concat([device + "|" + what]) }
+    function openPhoneStorage(device) {}
+    function unlockNeedsProgramFiles() { return false }
 }

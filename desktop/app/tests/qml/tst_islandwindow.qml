@@ -77,6 +77,13 @@ Item {
             NotificationList.count = 0
             NotificationList.latestApp = ""
             NotificationList.latestTitle = ""
+            Preferences.nectarIslandPosition = "center"
+            island.dismissedTransfers = ({})
+            island.allTransfersDismissed = false
+            island.recomputeTransfer()
+            TransferList.cancelledIds = []
+            AppController.islandTransferMenuAt = null
+            AppController.islandTransferMenuAction = ""
             ring(false)
             activateSpy.clear()
         }
@@ -177,6 +184,52 @@ Item {
             compare(island.x, center)
         }
 
+        function test_changing_position_keeps_collapsed_pill_size_and_inside_input_region() {
+            start("t1", "video.mp4")
+            tryVerify(() => island.visible)
+            compare(island.expanded, false)
+            const pill = root.findByObjectName(island.contentItem, "islandPill")
+            verify(pill !== null)
+
+            for (const where of ["center", "left", "right", "left", "center", "right", "center"]) {
+                Preferences.nectarIslandPosition = where
+                compare(pill.width, island.closedPill.width, where + ": width stays collapsed")
+                compare(pill.height, island.closedPill.height, where + ": height stays collapsed")
+                const expectedX = where === "left" ? 10
+                    : (where === "right" ? island.width - pill.width - 10 : Math.round((island.width - pill.width) / 2))
+                compare(pill.x, expectedX, where + ": pill x")
+                verify(containsRect(island.inputRect, pill.x - 3, pill.y - 2, pill.width + 6, pill.height + 4),
+                       where + ": inside input region")
+            }
+        }
+
+        function test_changing_position_slides_horizontally_when_motion_is_on() {
+            Preferences.nectarIslandPosition = "left"
+            const leftX = island.x
+            Preferences.nectarIslandPosition = "center"
+            const centerX = island.x
+            verify(leftX < centerX)
+
+            AppController.reduceMotion = false
+            try {
+                start("t1", "video.mp4")
+                tryVerify(() => island.visible)
+                waitForRendering(island.contentItem)
+                const pill = root.findByObjectName(island.contentItem, "islandPill")
+                verify(pill !== null)
+
+                Preferences.nectarIslandPosition = "left"
+                if (!island.onWayland) {
+                    compare(island.animating, true, "restarts repaint clock during slide")
+                    tryCompare(island, "x", leftX, 2000)
+                }
+                compare(pill.width, island.closedPill.width)
+            } finally {
+                AppController.reduceMotion = true
+                Preferences.nectarIslandPosition = "center"
+            }
+        }
+
         function test_a_notification_says_which_app_it_is_from() {
             NotificationList.latestApp = "Signal"
             NotificationList.latestTitle = "Sam"
@@ -221,6 +274,39 @@ Item {
                 verify(r.x >= 0 && r.y >= 0 && r.x + r.width <= 400 && r.y + r.height <= 104,
                        where + ": inside the window")
             }
+        }
+
+        function regionOf(win) {
+            for (let i = 0; i < win.data.length; ++i) {
+                const o = win.data[i]
+                if (o && o.window === win && o.rect !== undefined && o.radius !== undefined)
+                    return o
+            }
+            return null
+        }
+
+        // On Windows the window is cut to the pill and its halo, so a PC that
+        // draws clear pixels black shows no box around it.
+        function test_the_window_is_cut_to_the_pill_on_windows() {
+            const pill = root.findByObjectName(island.contentItem, "islandPill")
+            const region = regionOf(island)
+            verify(region, "the InputRegion")
+            for (const open of [false, true]) {
+                ring(open)
+                const cut = island.pillCut
+                compare(cut.x, pill.x - 4)
+                compare(cut.y, pill.y - 4)
+                compare(cut.width, pill.width + 8)
+                compare(cut.height, pill.height + 8)
+                if (Qt.platform.os === "windows") {
+                    compare(region.rect, cut, "follows the pill, open: " + open)
+                    compare(region.radius, cut.height / 2, "a pill's round ends")
+                } else {
+                    compare(region.rect, island.inputRect)
+                    compare(region.radius, 0)
+                }
+            }
+            ring(false)
         }
 
         function ring(on) {
@@ -418,6 +504,115 @@ Item {
             compare(island.mode, "notification")
             NotificationList.count = 0
             compare(island.mode, "idle")
+        }
+
+        // Relative luminance, for WCAG contrast.
+        function luminance(c) {
+            const ch = (v) => v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)
+            return 0.2126 * ch(c.r) + 0.7152 * ch(c.g) + 0.0722 * ch(c.b)
+        }
+
+        // A light app keeps the dark pill's accent readable: the dark
+        // variant's, not the deep light one.
+        function test_accent_shows_on_the_dark_pill_in_light_mode() {
+            verify(!Theme.dark)
+            Preferences.nectarIslandLook = "dark"
+            verify(!island.light)
+            compare(island.accent, Theme.primaryOnDark)
+            compare(island.accentContent, Theme.primaryContentOnDark)
+            const pill = luminance(Qt.rgba(0.05, 0.055, 0.075, 1))
+            const contrast = (luminance(island.accent) + 0.05) / (pill + 0.05)
+            verify(contrast >= 3, "accent on the pill: " + contrast.toFixed(2) + ":1")
+
+            Preferences.nectarIslandLook = "theme"
+            verify(island.light)
+            compare(island.accent, Theme.primary)
+            compare(island.accentContent, Theme.primaryContent)
+            Preferences.nectarIslandLook = "dark"
+        }
+
+        function test_transfer_close_button_menu_hide_keeps_transfer_running_and_shows_new_transfer() {
+            const row1 = start("t1", "video.mp4")
+            try {
+                compare(island.mode, "transfer")
+                tryVerify(() => island.visible)
+                waitForRendering(island.contentItem)
+                const pill = root.findByObjectName(island.contentItem, "islandPill")
+                verify(pill !== null)
+                mouseMove(pill, 2, 2)
+                mouseMove(pill, pill.width / 2, pill.height / 2)
+                tryCompare(island, "expanded", true, 1500)
+
+                const closeBtn = root.findByObjectName(island.contentItem, "transferCloseButton")
+                tryVerify(() => closeBtn !== null && closeBtn.visible && closeBtn.width > 0)
+                waitForRendering(closeBtn)
+
+                // Dismissing the menu leaves both the transfer and the pill alone.
+                AppController.islandTransferMenuAction = ""
+                mouseClick(closeBtn)
+                verify(AppController.islandTransferMenuAt !== null, "menu opens at the button")
+                const at = closeBtn.mapToItem(island.contentItem, closeBtn.width / 2, closeBtn.height / 2)
+                compare(AppController.islandTransferMenuAt.x, Math.round(at.x))
+                compare(AppController.islandTransferMenuAt.y, Math.round(at.y))
+                compare(island.mode, "transfer")
+                compare(TransferList.cancelledIds.length, 0)
+                compare(activateSpy.count, 0)
+
+                // Choosing Hide hides the transfer from the Island without cancelling it.
+                AppController.islandTransferMenuAction = "hide"
+                mouseClick(closeBtn)
+                compare(island.mode, "idle")
+                compare(TransferList.cancelledIds.length, 0)
+                compare(activateSpy.count, 0)
+
+                // Media still shows while the transfer is hidden.
+                player("phone1", "spotify", "Playing Song")
+                compare(island.mode, "media")
+                MediaList.clear()
+                compare(island.mode, "idle")
+
+                // Another transfer starting shows right away.
+                const row2 = start("t2", "notes.pdf")
+                compare(island.mode, "transfer")
+                compare(island.primaryLabel, "notes.pdf")
+
+                // Finishing the hidden transfer doesn't disturb the second or pop a banner.
+                setStatus(row1, "done")
+                compare(island.mode, "transfer")
+                compare(island.primaryLabel, "notes.pdf")
+
+                island.dismissTransfer("t2")
+                compare(island.mode, "idle")
+                setStatus(row2, "done")
+                compare(island.mode, "idle", "no banner for a hidden transfer")
+            } finally {
+                mouseMove(island.contentItem, 0, 0)
+            }
+        }
+
+        function test_transfer_close_button_menu_cancel_cancels_the_active_transfer() {
+            start("t1", "archive.zip")
+            try {
+                compare(island.mode, "transfer")
+                tryVerify(() => island.visible)
+                waitForRendering(island.contentItem)
+                const pill = root.findByObjectName(island.contentItem, "islandPill")
+                verify(pill !== null)
+                mouseMove(pill, 2, 2)
+                mouseMove(pill, pill.width / 2, pill.height / 2)
+                tryCompare(island, "expanded", true, 1500)
+
+                const closeBtn = root.findByObjectName(island.contentItem, "transferCloseButton")
+                tryVerify(() => closeBtn !== null && closeBtn.visible && closeBtn.width > 0)
+                waitForRendering(closeBtn)
+
+                AppController.islandTransferMenuAction = "cancel"
+                mouseClick(closeBtn)
+                compare(TransferList.cancelledIds, ["t1"])
+                compare(activateSpy.count, 0)
+            } finally {
+                mouseMove(island.contentItem, 0, 0)
+            }
         }
     }
 }

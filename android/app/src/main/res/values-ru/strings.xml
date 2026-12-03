@@ -1349,7 +1349,7 @@
     <string name="home_whats_new_guide">Новое: обзор функций</string>
     <string name="home_guide_card_body">Узнайте обо всех функциях NectarLink, проверьте разрешения или нажмите «Показать», чтобы сразу перейти к нужной настройке.</string>
     <string name="home_no_pc_paired">ПК пока не связан</string>
-    <string name="home_no_pc_body">Откройте NectarLink на ПК с Windows или Linux, чтобы связать по QR-коду или поиском в локальной сети, или снова откройте пошаговую настройку.</string>
+    <string name="home_no_pc_body">Откройте NectarLink на ПК с Windows, macOS или Linux, чтобы связать по QR-коду или поиском в локальной сети, или снова откройте пошаговую настройку.</string>
     <string name="home_background_clipboard_title">Буфер обмена в фоне и полное управление</string>
     <string name="home_background_clipboard_body">Синхронизируйте буфер обмена в фоне и включите сенсорное управление через отладку по Wi-Fi.</string>
     <string name="home_section_screen">Экран, камера и ввод</string>
@@ -1498,6 +1498,13 @@
     <string name="report_entry_body">Расскажите, что пошло не так. Вы увидите весь отчёт, прежде чем он куда-либо уйдёт.</string>
     <string name="channel_report_requests">Запросы для отчётов о проблемах</string>
     <string name="report_log_request_title">%1$s запрашивает журнал этого телефона</string>
+    <string name="channel_permission_asks">Запросы разрешений</string>
+    <string name="permission_ask_power_title">%1$s просит больше возможностей</string>
+    <string name="permission_ask_power_text">Нажмите, чтобы выбрать более высокий уровень возможностей для NectarLink.</string>
+    <string name="permission_ask_permission_title">%1$s просит разрешение</string>
+    <string name="permission_ask_permission_text">Нажмите, чтобы посмотреть, что нужно NectarLink, и разрешить это.</string>
+    <string name="permission_ask_allow_title">%1$s просит разрешить</string>
+    <string name="permission_ask_allow_text">Нажмите, чтобы посмотреть, что этот телефон разрешает тому ПК, и включите нужное.</string>
     <string name="report_log_request_text">Для отчёта о проблеме, который вы составляете. В журнале нет имён, сообщений, файлов, номеров и адресов. Вы увидите весь отчёт перед отправкой.</string>
     <string name="report_log_share">Поделиться</string>
     <string name="report_log_dont_share">Не делиться</string>

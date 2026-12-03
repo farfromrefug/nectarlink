@@ -1474,7 +1474,7 @@
     <string name="home_whats_new_guide">Novidade: Guia de recursos</string>
     <string name="home_guide_card_body">Explore todos os recursos do NectarLink, confira as permissões ao vivo ou toque em Mostrar para ir direto a qualquer controle.</string>
     <string name="home_no_pc_paired">Nenhum PC pareado ainda</string>
-    <string name="home_no_pc_body">Abra o NectarLink no seu PC com Windows ou Linux para parear por código QR ou pela rede local, ou reabra o passo a passo de configuração.</string>
+    <string name="home_no_pc_body">Abra o NectarLink no seu PC com Windows, Mac ou Linux para parear por código QR ou pela rede local, ou reabra o passo a passo de configuração.</string>
     <string name="home_background_clipboard_title">Área de transferência em segundo plano e controle completo</string>
     <string name="home_background_clipboard_body">Sincronize a área de transferência em segundo plano e ative o controle por toque pela Depuração por Wi-Fi.</string>
     <string name="home_section_screen">Tela, câmera e controle</string>
@@ -1626,6 +1626,13 @@
     <string name="report_entry_body">Conte o que deu errado. Você vê o relatório inteiro antes de ele ir para qualquer lugar.</string>
     <string name="channel_report_requests">Pedidos de relatórios de problemas</string>
     <string name="report_log_request_title">%1$s pede o registro deste celular</string>
+    <string name="channel_permission_asks">Pedidos para permitir</string>
+    <string name="permission_ask_power_title">%1$s pede mais poder</string>
+    <string name="permission_ask_power_text">Toque para escolher um nível de poder maior para o NectarLink.</string>
+    <string name="permission_ask_permission_title">%1$s pede uma permissão</string>
+    <string name="permission_ask_permission_text">Toque para ver o que o NectarLink precisa e permitir.</string>
+    <string name="permission_ask_allow_title">%1$s pede que você permita</string>
+    <string name="permission_ask_allow_text">Toque para ver o que este celular deixa aquele PC fazer e ative o que ele precisa.</string>
     <string name="report_log_request_text">Para um relatório de problema que você está fazendo. O registro não tem nomes, mensagens, arquivos, números nem endereços. Você vê o relatório inteiro antes de ele ser enviado.</string>
     <string name="report_log_share">Compartilhar</string>
     <string name="report_log_dont_share">Não compartilhar</string>

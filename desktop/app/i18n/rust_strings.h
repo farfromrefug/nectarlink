@@ -7,6 +7,7 @@ static const char *const nectarlink_rust_strings[] = {
     QT_TRANSLATE_NOOP("Agents", "%1 is asking"), // desktop/app/src/agents.rs
     QT_TRANSLATE_NOOP("Agents", "%1. Open NectarLink to allow or deny it."), // desktop/app/src/agents.rs
     QT_TRANSLATE_NOOP("App", "Already on clipboard."), // desktop/app/src/bridge/app.rs
+    QT_TRANSLATE_NOOP("App", "Cancel transfer"), // desktop/app/src/bridge/app.rs
     QT_TRANSLATE_NOOP("App", "Cleared all local history and caches"), // desktop/app/src/bridge/app.rs
     QT_TRANSLATE_NOOP("App", "Command palette"), // desktop/app/src/bridge/app.rs
     QT_TRANSLATE_NOOP("App", "Copied to clipboard."), // desktop/app/src/bridge/app.rs
@@ -15,6 +16,7 @@ static const char *const nectarlink_rust_strings[] = {
     QT_TRANSLATE_NOOP("App", "Downloading the update · %1 of %2"), // desktop/app/src/bridge/app.rs
     QT_TRANSLATE_NOOP("App", "Downloading the update…"), // desktop/app/src/bridge/app.rs
     QT_TRANSLATE_NOOP("App", "Find my phone"), // desktop/app/src/bridge/app.rs
+    QT_TRANSLATE_NOOP("App", "Hide from Island"), // desktop/app/src/bridge/app.rs
     QT_TRANSLATE_NOOP("App", "Installing. NectarLink reopens by itself."), // desktop/app/src/bridge/app.rs
     QT_TRANSLATE_NOOP("App", "Island settings"), // desktop/app/src/bridge/app.rs
     QT_TRANSLATE_NOOP("App", "My phone's colors"), // desktop/app/src/bridge/app.rs
@@ -425,7 +427,7 @@ static const char *const nectarlink_rust_strings[] = {
     QT_TRANSLATE_NOOP("FolderSync", "Syncing with %1"), // desktop/app/src/folder_sync.rs
     QT_TRANSLATE_NOOP("FolderSync", "The phone hasn't let this PC into its files yet. Allow it on the phone."), // desktop/app/src/folder_sync.rs
     QT_TRANSLATE_NOOP("FolderSync", "Waiting for Wi-Fi. Sync on Wi-Fi only is on, and the phone is away."), // desktop/app/src/folder_sync.rs
-    QT_TRANSLATE_NOOP("Guide", "1. Install NectarLink on your PC (Windows 11 or Linux) and your Android phone (Android 8.0 or newer).\n2. Connect both devices to the same Wi-Fi network, or plug your phone into your PC with a USB cable.\n3. Open the Pair step in the setup walkthrough, or click + (Pair a new device) at the bottom of the left rail.\n4. Scan the QR code from the NectarLink Android app, or select your phone from the nearby devices list and confirm that the 6-digit code matches on both screens.\n5. Choose which features to share for that phone and grant only the Android permissions you want to use."), // desktop/app/src/bridge/app.rs
+    QT_TRANSLATE_NOOP("Guide", "1. Install NectarLink on your PC (Windows, Mac or Linux) and your Android phone (Android 8.0 or newer).\n2. Connect both devices to the same Wi-Fi network, or plug your phone into your PC with a USB cable.\n3. Open the Pair step in the setup walkthrough, or click + (Pair a new device) at the bottom of the left rail.\n4. Scan the QR code from the NectarLink Android app, or select your phone from the nearby devices list and confirm that the 6-digit code matches on both screens.\n5. Choose which features to share for that phone and grant only the Android permissions you want to use."), // desktop/app/src/bridge/app.rs
     QT_TRANSLATE_NOOP("Guide", "Android permissions and why each is optional"), // desktop/app/src/bridge/app.rs
     QT_TRANSLATE_NOOP("Guide", "Automations"), // desktop/app/src/bridge/app.rs
     QT_TRANSLATE_NOOP("Guide", "Calls"), // desktop/app/src/bridge/app.rs

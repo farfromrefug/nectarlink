@@ -1474,7 +1474,7 @@
     <string name="home_whats_new_guide">Neu: Funktionsübersicht</string>
     <string name="home_guide_card_body">Entdecke jede Funktion von NectarLink, prüfe aktive Berechtigungen oder tippe auf „Zeig es mir“, um direkt zur jeweiligen Einstellung zu springen.</string>
     <string name="home_no_pc_paired">Noch kein PC gekoppelt</string>
-    <string name="home_no_pc_body">Öffne NectarLink auf deinem Windows- oder Linux-PC, um per QR-Code oder lokaler Erkennung zu koppeln, oder starte den Einrichtungsassistenten erneut.</string>
+    <string name="home_no_pc_body">Öffne NectarLink auf deinem Windows-, Mac- oder Linux-PC, um per QR-Code oder lokaler Erkennung zu koppeln, oder starte den Einrichtungsassistenten erneut.</string>
     <string name="home_background_clipboard_title">Hintergrund-Zwischenablage &amp; volle Steuerung</string>
     <string name="home_background_clipboard_body">Synchronisiere die Zwischenablage im Hintergrund und aktiviere die Touch-Steuerung über Kabelloses Debugging.</string>
     <string name="home_section_screen">Bildschirm, Kamera &amp; Eingabe</string>
@@ -1626,6 +1626,13 @@
     <string name="report_entry_body">Sag uns, was schiefgelaufen ist. Du siehst den ganzen Bericht, bevor er irgendwohin geht.</string>
     <string name="channel_report_requests">Anfragen für Problemberichte</string>
     <string name="report_log_request_title">%1$s fragt nach dem Protokoll dieses Telefons</string>
+    <string name="channel_permission_asks">Anfragen zum Erlauben</string>
+    <string name="permission_ask_power_title">%1$s bittet um mehr Leistung</string>
+    <string name="permission_ask_power_text">Tippe, um eine höhere Leistungsstufe für NectarLink zu wählen.</string>
+    <string name="permission_ask_permission_title">%1$s bittet um eine Berechtigung</string>
+    <string name="permission_ask_permission_text">Tippe, um zu sehen, was NectarLink braucht, und es zu erlauben.</string>
+    <string name="permission_ask_allow_title">%1$s bittet dich, es zu erlauben</string>
+    <string name="permission_ask_allow_text">Tippe, um zu sehen, was dieses Telefon dem PC erlaubt, und schalte ein, was er braucht.</string>
     <string name="report_log_request_text">Für einen Problembericht, den du erstellst. Das Protokoll enthält keine Namen, Nachrichten, Dateien, Nummern oder Adressen. Du siehst den ganzen Bericht, bevor er gesendet wird.</string>
     <string name="report_log_share">Teilen</string>
     <string name="report_log_dont_share">Nicht teilen</string>

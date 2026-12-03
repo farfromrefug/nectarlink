@@ -19,6 +19,9 @@ pub mod types {
     pub const EVENT_UPDATE: &str = "event.update";
     pub const DEVICE_RING: &str = "device.ring";
     pub const DEVICE_RING_STOPPED: &str = "device.ring_stopped";
+    /// Asks the other device to show where the user allows something there
+    /// (docs/protocol/v0.md §7.5). Sent only to a device offering `perm.ask`.
+    pub const PERM_ASK: &str = "perm.ask";
     pub const UNLOCK_ENROLL: &str = "unlock.enroll";
     pub const UNLOCK_WRAPPED: &str = "unlock.wrapped";
     pub const UNLOCK_REQUEST: &str = "unlock.request";
@@ -475,6 +478,11 @@ pub struct HelloUpdate {
     pub power: Option<PowerLevel>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub device: Option<DeviceInfo>,
+    /// The per-device switches the sender has on for the receiver (the names
+    /// in `DEVICE_TOGGLES`), so the receiver can show what's waiting on the
+    /// sender. Absent from apps before 0.1.7: the receiver then can't tell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allows: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -537,6 +545,34 @@ pub struct Ring {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RingStopped {
     pub token: u64,
+}
+
+/// `perm.ask`: open the place on the receiving device where the user allows
+/// `what` (docs/protocol/v0.md §7.5).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PermAsk {
+    /// `"power"`, `"permission:<id>"` (an Android permission, e.g.
+    /// `permission:contacts`) or `"allow:<toggle>"` (a per-device switch the
+    /// receiver has off for the sender, e.g. `allow:storage`).
+    pub what: String,
+}
+
+impl PermAsk {
+    /// The capability a device offers when it handles `perm.ask`.
+    pub const CAP: &'static str = "perm.ask";
+    const MAX_LEN: usize = 64;
+
+    /// Whether `what` is well formed: one of the three shapes, with a
+    /// lowercase `[a-z0-9_]` name. Receivers ignore anything else.
+    pub fn is_valid(&self) -> bool {
+        let name = |n: &str| {
+            !n.is_empty() && n.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+        };
+        self.what.len() <= Self::MAX_LEN
+            && (self.what == "power"
+                || self.what.strip_prefix("permission:").is_some_and(name)
+                || self.what.strip_prefix("allow:").is_some_and(name))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -5293,6 +5329,11 @@ impl StorageMkdir {
 pub struct StorageRename {
     pub from: String,
     pub to: String,
+    /// Replace a file already at `to`, as a rename on a disk does (a safe
+    /// save's last step). Without it, a file at `to` refuses the rename. A
+    /// folder at `to` always does. Devices from before it ignore it and refuse.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub replace: bool,
 }
 
 impl std::fmt::Debug for StorageRename {
@@ -5938,6 +5979,53 @@ impl PcBeaconState {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_permission_ask_names_power_a_permission_or_a_switch() {
+        for ok in [
+            "power",
+            "permission:contacts",
+            "permission:notification_access",
+            "allow:storage",
+            "allow:clipboard_receive",
+        ] {
+            assert!(PermAsk { what: ok.into() }.is_valid(), "{ok:?}");
+        }
+        for bad in [
+            "",
+            "Power",
+            "permission:",
+            "allow:",
+            "allow:Storage",
+            "allow:a b",
+            "open:x",
+            "allow:../x",
+            &format!("allow:{}", "x".repeat(64)),
+        ] {
+            assert!(!PermAsk { what: bad.into() }.is_valid(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn a_hello_update_without_allows_still_reads_and_old_readers_skip_it() {
+        // From a 0.1.6 app: no `allows`.
+        let old = HelloUpdate { power: Some(PowerLevel::Assist), ..Default::default() };
+        let env = Envelope::new(types::HELLO_UPDATE, &old).unwrap();
+        let back: HelloUpdate = Envelope::from_cbor(&env.to_cbor()).unwrap().body().unwrap();
+        assert_eq!(back.allows, None);
+        // From a 0.1.7 app to a reader that only knows the old fields.
+        #[derive(serde::Deserialize)]
+        struct OldUpdate {
+            #[serde(default)]
+            power: Option<PowerLevel>,
+        }
+        let new = HelloUpdate { allows: Some(vec!["storage".into()]), ..Default::default() };
+        let env = Envelope::new(types::HELLO_UPDATE, &new).unwrap();
+        let read: OldUpdate = Envelope::from_cbor(&env.to_cbor()).unwrap().body().unwrap();
+        assert_eq!(read.power, None);
+        let back: HelloUpdate = Envelope::from_cbor(&env.to_cbor()).unwrap().body().unwrap();
+        assert_eq!(back.allows.as_deref(), Some(&["storage".to_owned()][..]));
+    }
+
     #[test]
     fn chat_notes_have_a_plain_id_and_some_text() {
         assert!(ChatMessage { id: "3f9a-01".into(), text: "on my way".into() }.is_valid());
@@ -7683,9 +7771,27 @@ name"
             Envelope::from_cbor(&Envelope::new(types::STORAGE_WRITE_DONE, &old).unwrap().to_cbor()).unwrap();
         assert!(!env.body::<StorageWriteDone>().unwrap().actual);
 
-        let rename = StorageRename { from: "a.txt".into(), to: "b.txt".into() };
+        let rename = StorageRename { from: "a.txt".into(), to: "b.txt".into(), replace: false };
         assert!(rename.is_valid());
-        assert!(!StorageRename { from: "a.txt".into(), to: "a.txt".into() }.is_valid());
+        assert!(!StorageRename { from: "a.txt".into(), to: "a.txt".into(), replace: true }.is_valid());
+        // A rename from before `replace` reads as one that never replaces, and
+        // one that doesn't replace looks the same as before on the wire.
+        #[derive(Serialize, Deserialize, PartialEq, Debug)]
+        struct Before017 {
+            from: String,
+            to: String,
+        }
+        let old = Before017 { from: "a.txt".into(), to: "b.txt".into() };
+        let env =
+            Envelope::from_cbor(&Envelope::new(types::STORAGE_RENAME, &old).unwrap().to_cbor()).unwrap();
+        assert_eq!(env.body::<StorageRename>().unwrap(), rename);
+        let env =
+            Envelope::from_cbor(&Envelope::new(types::STORAGE_RENAME, &rename).unwrap().to_cbor()).unwrap();
+        assert_eq!(env.body::<Before017>().unwrap(), old);
+        let replacing = StorageRename { replace: true, ..rename };
+        let env = Envelope::from_cbor(&Envelope::new(types::STORAGE_RENAME, &replacing).unwrap().to_cbor())
+            .unwrap();
+        assert!(env.body::<StorageRename>().unwrap().replace);
     }
 
     #[test]

@@ -40,6 +40,10 @@ Window {
     // Always dark, or the app's own light or dark (#325).
     readonly property bool light: Preferences.nectarIslandLook === "theme" && !Theme.dark
     readonly property color ink: light ? Theme.surfaceContent : "#FFFFFF"
+    // The app's accent, or its dark-mode accent on the dark pill, so icons,
+    // rings and percentages still show when the app is light.
+    readonly property color accent: light ? Theme.primary : Theme.primaryOnDark
+    readonly property color accentContent: light ? Theme.primaryContent : Theme.primaryContentOnDark
     function wash(alpha) { return light ? Qt.rgba(0, 0, 0, alpha * 0.7) : Qt.rgba(1, 1, 1, alpha) }
 
     // ---- Track active media across all rows of MediaList (Phone + This PC) ----
@@ -83,6 +87,9 @@ Window {
     property bool transferJustFinished: false
     property bool transferFailed: false
     readonly property color transferEndColor: transferFailed ? "#F87171" : "#4ADE80"
+    // Transfer IDs hidden from the Island without cancelling them.
+    property var dismissedTransfers: ({})
+    property bool allTransfersDismissed: false
 
     // ---- Transient notification toast (only when a new phone notification arrives) ----
     property bool notificationToastActive: false
@@ -179,13 +186,37 @@ Window {
         }
     }
 
-    function noteTransferEnded(status, title) {
+    function noteTransferEnded(id, status, title) {
+        if (id && dismissedTransfers[id])
+            return
         if (status === "failed") {
             transferFailed = true
             finishedTransferTitle = title
         } else if (status === "done" && !transferFailed) {
             finishedTransferTitle = title
         }
+    }
+
+    // Hides a live transfer from the Island without cancelling it.
+    function dismissTransfer(id) {
+        const target = id !== undefined ? id : activeTransferId
+        if (!target || target.length === 0)
+            return
+        const next = Object.assign({}, dismissedTransfers)
+        next[target] = true
+        dismissedTransfers = next
+        recomputeTransfer()
+    }
+
+    function openTransferCloseMenu(sceneX, sceneY) {
+        const id = activeTransferId
+        if (id.length === 0)
+            return
+        const action = AppController.showIslandTransferMenu(Math.round(sceneX), Math.round(sceneY))
+        if (action === "hide")
+            dismissTransfer(id)
+        else if (action === "cancel")
+            TransferList.cancel(id)
     }
 
     // The source picked with the switch button (#472), as "device|player".
@@ -360,15 +391,32 @@ Window {
 
     function recomputeTransfer() {
         let found = null
+        let activeCount = 0
+        const activeIds = {}
         const count = transferRepeater.count
         for (let i = 0; i < count; i++) {
             const item = transferRepeater.itemAt(i)
             if (!item) continue
             if (item.status === "running" || item.status === "waiting" || item.status === "requested" || item.status === "paused") {
-                found = item
-                break
+                activeCount++
+                if (item.transferId)
+                    activeIds[item.transferId] = true
+                if (!found && !dismissedTransfers[item.transferId])
+                    found = item
             }
         }
+        let changed = false
+        const kept = {}
+        for (const id in dismissedTransfers) {
+            if (activeIds[id])
+                kept[id] = true
+            else
+                changed = true
+        }
+        if (changed)
+            dismissedTransfers = kept
+        allTransfersDismissed = activeCount > 0 && found === null
+
         if (found) {
             activeTransferId = found.transferId
             activeTransferTitle = found.title
@@ -394,7 +442,7 @@ Window {
     readonly property bool hasMediaCandidate: mediaTitle.length > 0 && (mediaPlaying || pausedKeep.running)
     readonly property string mode: {
         if (Preferences.nectarIslandCalls && PhoneCall.active) return "call"
-        if (Preferences.nectarIslandTransfers && (TransferList.active > 0 || transferJustFinished)) return "transfer"
+        if (Preferences.nectarIslandTransfers && ((TransferList.active > 0 && !allTransfersDismissed) || transferJustFinished)) return "transfer"
         if (Preferences.nectarIslandMedia && hasMediaCandidate) return "media"
         if (Preferences.nectarIslandNotifications && notificationToastActive && NotificationList.count > 0) return "notification"
         if (Preferences.nectarIslandTransfers && TransferList.waitingCount > 0) return "waiting"
@@ -470,6 +518,14 @@ Window {
     x: position === "left" ? areaX + 6
         : (position === "right" ? areaX + areaW - width - 6 : areaX + Math.round((areaW - width) / 2))
     y: areaY + 8
+    onPositionChanged: {
+        if (visible && hasActivity && !Theme.reduceMotion && !onWayland)
+            transitionSettle.restart()
+    }
+    Behavior on x {
+        enabled: !Theme.reduceMotion && islandWin.visible && islandWin.hasActivity && !islandWin.onWayland
+        NumberAnimation { duration: 280; easing.type: Easing.OutCubic }
+    }
 
     // The window has room for the open pill. Only the pill takes the pointer;
     // the clear rest lets clicks through to the apps under it (#840).
@@ -487,7 +543,7 @@ Window {
     function pillInputRect(where, winW, winH, open) {
         const w = open ? openPill.width : closedPill.width
         const h = open ? openPill.height : closedPill.height
-        // The pill's margins in the window (pillBg's anchors).
+        // The pill's margins in the window (pillBg's x).
         const left = where === "left" ? 10 : (where === "right" ? winW - 10 - w : (winW - w) / 2)
         const top = 2
         // The halo is 3 px out; OutBack overshoots by up to a tenth of the change.
@@ -499,9 +555,20 @@ Window {
         return Qt.rect(x0, y0, x1 - x0, y1 - y0)
     }
 
+    // On Windows the window is cut to the pill and its halo, following the
+    // pill as it grows, shrinks and drops in. Some PCs draw a window's clear
+    // parts black, and what's cut away can't show at all. Elsewhere clear
+    // stays clear, so the window keeps the steadier rectangle.
+    readonly property bool cutToPill: Qt.platform.os === "windows"
+    // The halo reaches 3 px past the pill; one more keeps its soft edge whole.
+    readonly property rect pillCut: Qt.rect(pillBg.x - 4, pillBg.y + dropSlide.y - 4,
+                                            pillBg.width + 8, pillBg.height + 8)
+
     InputRegion {
+        id: inputRegion
         window: islandWin
-        rect: islandWin.inputRect
+        rect: islandWin.cutToPill ? islandWin.pillCut : islandWin.inputRect
+        radius: islandWin.cutToPill ? islandWin.pillCut.height / 2 : 0
     }
 
     readonly property string primaryLabel: {
@@ -654,7 +721,7 @@ Window {
                 Component.onCompleted: created = true
                 onStatusChanged: {
                     if (created)
-                        islandWin.noteTransferEnded(status, title)
+                        islandWin.noteTransferEnded(transferId, status, title)
                     islandWin.recomputeTransfer()
                 }
                 onProgressChanged: islandWin.recomputeTransfer()
@@ -688,7 +755,7 @@ Window {
             border.width: 1.5
             border.color: islandWin.mode === "call"
                 ? Qt.rgba(0.29, 0.87, 0.50, 0.32)
-                : Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.24)
+                : Qt.rgba(islandWin.accent.r, islandWin.accent.g, islandWin.accent.b, 0.24)
         }
 
         Rectangle {
@@ -696,11 +763,8 @@ Window {
             objectName: "islandPill"
             anchors.top: parent.top
             anchors.topMargin: 2
-            anchors.horizontalCenter: islandWin.position === "left" || islandWin.position === "right" ? undefined : parent.horizontalCenter
-            anchors.left: islandWin.position === "left" ? parent.left : undefined
-            anchors.right: islandWin.position === "right" ? parent.right : undefined
-            anchors.leftMargin: 10
-            anchors.rightMargin: 10
+            x: islandWin.position === "left" ? 10
+                : (islandWin.position === "right" ? parent.width - width - 10 : Math.round((parent.width - width) / 2))
             width: islandWin.pillWidth
             height: islandWin.pillHeight
             radius: height / 2
@@ -792,13 +856,13 @@ Window {
                         anchors.fill: parent
                         radius: 8
                         visible: islandWin.mode === "media"
-                        color: Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.24)
+                        color: Qt.rgba(islandWin.accent.r, islandWin.accent.g, islandWin.accent.b, 0.24)
                         Icon {
                             anchors.centerIn: parent
                             width: 14; height: 14
                             visible: !(islandWin.mediaArt.length > 0 && compactArtImg.status === Image.Ready)
                             path: Icons.music
-                            color: Theme.primary
+                            color: islandWin.accent
                         }
                         RoundedImage {
                             id: compactArtImg
@@ -830,7 +894,7 @@ Window {
                                 }
                             }
                             ShapePath {
-                                strokeColor: islandWin.transferJustFinished ? islandWin.transferEndColor : Theme.primary
+                                strokeColor: islandWin.transferJustFinished ? islandWin.transferEndColor : islandWin.accent
                                 fillColor: "transparent"
                                 strokeWidth: 2.6
                                 capStyle: ShapePath.RoundCap
@@ -859,7 +923,7 @@ Window {
                         visible: islandWin.mode === "call" || islandWin.mode === "notification" || islandWin.mode === "waiting" || islandWin.mode === "ready"
                         color: islandWin.mode === "call"
                             ? Qt.rgba(0.29, 0.87, 0.50, 0.22)
-                            : Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.22)
+                            : Qt.rgba(islandWin.accent.r, islandWin.accent.g, islandWin.accent.b, 0.22)
                         Icon {
                             anchors.centerIn: parent
                             visible: !(islandWin.mode === "notification" && appIcon14.status === Image.Ready)
@@ -870,7 +934,7 @@ Window {
                                 : (islandWin.mode === "notification"
                                     ? Icons.bell
                                     : (islandWin.mode === "waiting" ? Icons.send : Icons.phone))
-                            color: islandWin.mode === "call" ? "#4ADE80" : Theme.primary
+                            color: islandWin.mode === "call" ? "#4ADE80" : islandWin.accent
                         }
                         RoundedImage {
                             id: callPhoto14
@@ -943,7 +1007,7 @@ Window {
                                 width: 2.2
                                 radius: 1.1
                                 anchors.bottom: parent.bottom
-                                color: Theme.primary
+                                color: islandWin.accent
                                 height: islandWin.mediaPlaying ? 8 : 3
                                 SequentialAnimation on height {
                                     running: islandWin.visible && !islandWin.expanded && islandWin.mediaPlaying && !Theme.reduceMotion
@@ -1014,7 +1078,7 @@ Window {
                         role: "caption"
                         size: 11
                         weight: Font.Bold
-                        color: Theme.primary
+                        color: islandWin.accent
                         text: Math.round(islandWin.activeTransferProgress * 100) + "%"
                     }
                 }
@@ -1100,13 +1164,13 @@ Window {
                         anchors.fill: parent
                         radius: 12
                         visible: islandWin.mode === "media"
-                        color: Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.24)
+                        color: Qt.rgba(islandWin.accent.r, islandWin.accent.g, islandWin.accent.b, 0.24)
                         Icon {
                             anchors.centerIn: parent
                             width: 22; height: 22
                             visible: !(islandWin.mediaArt.length > 0 && expArtImg.status === Image.Ready)
                             path: Icons.music
-                            color: Theme.primary
+                            color: islandWin.accent
                         }
                         RoundedImage {
                             id: expArtImg
@@ -1136,7 +1200,7 @@ Window {
                                 }
                             }
                             ShapePath {
-                                strokeColor: islandWin.transferJustFinished ? islandWin.transferEndColor : Theme.primary
+                                strokeColor: islandWin.transferJustFinished ? islandWin.transferEndColor : islandWin.accent
                                 fillColor: "transparent"
                                 strokeWidth: 3.4
                                 capStyle: ShapePath.RoundCap
@@ -1166,7 +1230,7 @@ Window {
                         visible: islandWin.mode === "call" || islandWin.mode === "notification" || islandWin.mode === "waiting" || islandWin.mode === "ready"
                         color: islandWin.mode === "call"
                             ? Qt.rgba(0.29, 0.87, 0.50, 0.22)
-                            : Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.22)
+                            : Qt.rgba(islandWin.accent.r, islandWin.accent.g, islandWin.accent.b, 0.22)
                         Icon {
                             anchors.centerIn: parent
                             visible: !(islandWin.mode === "notification" && appIcon22.status === Image.Ready)
@@ -1177,7 +1241,7 @@ Window {
                                 : (islandWin.mode === "notification"
                                     ? Icons.bell
                                     : (islandWin.mode === "waiting" ? Icons.send : Icons.phone))
-                            color: islandWin.mode === "call" ? "#4ADE80" : Theme.primary
+                            color: islandWin.mode === "call" ? "#4ADE80" : islandWin.accent
                         }
                         RoundedImage {
                             id: callPhoto22
@@ -1237,7 +1301,7 @@ Window {
                         Rectangle {
                             height: parent.height
                             radius: parent.radius
-                            color: islandWin.mode === "transfer" && islandWin.transferJustFinished ? islandWin.transferEndColor : Theme.primary
+                            color: islandWin.mode === "transfer" && islandWin.transferJustFinished ? islandWin.transferEndColor : islandWin.accent
                             width: {
                                 if (islandWin.mode === "transfer")
                                     return parent.width * (islandWin.transferJustFinished ? 1.0 : Math.max(0.04, islandWin.activeTransferProgress))
@@ -1356,12 +1420,12 @@ Window {
                         visible: islandWin.mode === "media"
                         width: 34; height: 34; radius: 17
                         anchors.verticalCenter: parent.verticalCenter
-                        color: Theme.primary
+                        color: islandWin.accent
                         Icon {
                             anchors.centerIn: parent
                             width: 15; height: 15
                             path: islandWin.mediaPlaying ? Icons.pause : Icons.play
-                            color: Theme.primaryContent
+                            color: islandWin.accentContent
                         }
                         HoverHandler { cursorShape: Qt.PointingHandCursor }
                         TapHandler {
@@ -1413,12 +1477,20 @@ Window {
                         }
                     }
 
-                    // ---- Transfer cancel button ----
+                    // ---- Transfer close button (hide from Island or cancel transfer) ----
                     Rectangle {
+                        id: transferCloseButton
+                        objectName: "transferCloseButton"
                         visible: islandWin.mode === "transfer" && !islandWin.transferJustFinished && islandWin.activeTransferId.length > 0
                         width: 28; height: 28; radius: 14
                         anchors.verticalCenter: parent.verticalCenter
-                        color: expCancelHover.hovered ? Qt.rgba(1, 0.3, 0.3, 0.28) : islandWin.wash(0.10)
+                        color: expCancelHover.hovered ? islandWin.wash(0.20) : islandWin.wash(0.10)
+                        Accessible.role: Accessible.Button
+                        Accessible.name: qsTr("Transfer options")
+                        Accessible.onPressAction: {
+                            const pt = transferCloseButton.mapToItem(null, transferCloseButton.width / 2, transferCloseButton.height / 2)
+                            islandWin.openTransferCloseMenu(pt.x, pt.y)
+                        }
                         Icon {
                             anchors.centerIn: parent
                             width: 13; height: 13
@@ -1427,7 +1499,9 @@ Window {
                         }
                         HoverHandler { id: expCancelHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler {
-                            onTapped: TransferList.cancel(islandWin.activeTransferId)
+                            gesturePolicy: TapHandler.ReleaseWithinBounds
+                            onTapped: (eventPoint) => islandWin.openTransferCloseMenu(
+                                eventPoint.scenePosition.x, eventPoint.scenePosition.y)
                         }
                     }
                 }

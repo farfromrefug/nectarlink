@@ -2533,9 +2533,14 @@ impl Platform for TerminalPlatform {
         println!("Created folder {path} in phone storage.");
         Ok(())
     }
-    fn storage_rename(&self, from: &str, to: &str) -> std::result::Result<(), nectarlink_core::StorageError> {
+    fn storage_rename(
+        &self,
+        from: &str,
+        to: &str,
+        replace: bool,
+    ) -> std::result::Result<(), nectarlink_core::StorageError> {
         let s = PHONE_STORAGE.get().ok_or(nectarlink_core::StorageError::Unsupported)?;
-        s.rename(from, to)?;
+        s.rename(from, to, replace)?;
         println!("Renamed {from} -> {to} in phone storage.");
         Ok(())
     }
@@ -3332,7 +3337,7 @@ async fn run(cli: &Cli, node: &Node) -> Result<()> {
                     println!("Deleted {path}");
                 }
                 StorageArg::Mv { from, to } => {
-                    node.storage_rename(id, from.clone(), to.clone())
+                    node.storage_rename(id, from.clone(), to.clone(), false)
                         .await
                         .with_context(|| format!("failed to rename {from:?} -> {to:?}"))?;
                     println!("Renamed {from} -> {to}");
@@ -5340,6 +5345,7 @@ fn describe_upgrade(upgrade: &Upgrade) -> String {
         UpgradeAction::EnablePath(ConnectionPath::Relay) => "turn on Away mode".into(),
         UpgradeAction::EnablePath(path) => format!("enable the {path:?} connection"),
         UpgradeAction::EnableDeviceToggle(t) => format!("allow {t} (nectarlink toggle <device> {t} on)"),
+        UpgradeAction::AllowOnPhone(t) => format!("allow {t} for this PC on the phone"),
         UpgradeAction::UpdateApp(Role::Phone) => "update the app on the phone".into(),
         UpgradeAction::UpdateApp(Role::Desktop) => "update the app on the PC".into(),
     };

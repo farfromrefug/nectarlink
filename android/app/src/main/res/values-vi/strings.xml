@@ -1401,7 +1401,7 @@
 <string name="home_guide_card_body">Khám phá mọi tính năng của NectarLink, kiểm tra quyền theo thời gian thực, hoặc chạm Cho tôi xem để nhảy thẳng đến bất kỳ điều khiển nào.</string>
 <string name="home_no_pc_paired">Chưa ghép nối PC nào</string>
 
-<string name="home_no_pc_body">Mở NectarLink trên máy tính Windows hoặc Linux của bạn để ghép nối bằng mã QR hoặc tự động phát hiện trong mạng nội bộ, hoặc mở lại hướng dẫn thiết lập.</string>
+<string name="home_no_pc_body">Mở NectarLink trên máy tính Windows, Mac hoặc Linux của bạn để ghép nối bằng mã QR hoặc tự động phát hiện trong mạng nội bộ, hoặc mở lại hướng dẫn thiết lập.</string>
 <string name="home_background_clipboard_title">Bảng nhớ tạm nền &amp; toàn quyền điều khiển</string>
 <string name="home_background_clipboard_body">Đồng bộ bảng nhớ tạm ở chế độ nền và bật điều khiển cảm ứng qua Gỡ lỗi không dây.</string>
 <string name="home_section_screen">Màn hình, Máy ảnh &amp; Nhập liệu</string>
@@ -1551,6 +1551,13 @@
     <string name="report_entry_body">Cho chúng tôi biết có gì không ổn. Bạn sẽ xem toàn bộ báo cáo trước khi gửi đi.</string>
     <string name="channel_report_requests">Yêu cầu báo cáo sự cố</string>
     <string name="report_log_request_title">%1$s yêu cầu nhật ký của điện thoại này</string>
+    <string name="channel_permission_asks">Yêu cầu cho phép</string>
+    <string name="permission_ask_power_title">%1$s yêu cầu thêm quyền năng</string>
+    <string name="permission_ask_power_text">Chạm để chọn mức quyền năng cao hơn cho NectarLink.</string>
+    <string name="permission_ask_permission_title">%1$s yêu cầu một quyền</string>
+    <string name="permission_ask_permission_text">Chạm để xem NectarLink cần gì và cho phép.</string>
+    <string name="permission_ask_allow_title">%1$s yêu cầu bạn cho phép</string>
+    <string name="permission_ask_allow_text">Chạm để xem điện thoại này cho máy tính đó làm gì, rồi bật những gì nó cần.</string>
     <string name="report_log_request_text">Dành cho báo cáo sự cố bạn đang tạo. Nhật ký không có tên, tin nhắn, tệp, số điện thoại hay địa chỉ. Bạn sẽ xem toàn bộ báo cáo trước khi gửi.</string>
     <string name="report_log_share">Chia sẻ</string>
     <string name="report_log_dont_share">Không chia sẻ</string>
