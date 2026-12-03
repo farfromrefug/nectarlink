@@ -17,6 +17,10 @@ pub mod clipboard;
 pub mod displays;
 pub mod doctor;
 pub mod elevated;
+pub mod encoder_memory;
+pub mod encoder_pump;
+#[cfg(test)]
+pub mod fake_encoder_mft;
 pub mod gpu_video;
 pub mod h264;
 pub mod http;
@@ -41,6 +45,7 @@ pub mod smtc;
 pub mod sound;
 pub mod toast;
 pub mod tray;
+mod tray_hook;
 pub mod unlock;
 pub mod usb_driver;
 pub mod vcam;

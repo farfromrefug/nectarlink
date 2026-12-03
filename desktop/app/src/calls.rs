@@ -164,6 +164,10 @@ pub fn on_event(event: &NodeEvent) {
     let page_device = page_state(|s| s.device);
     match event {
         NodeEvent::Call { device, call } => {
+            if call.state != "ended" {
+                // A real call comes first: a sound test going on ends.
+                crate::call_audio_test::stop();
+            }
             changed(*device, call);
             if Some(*device) == page_device && call.state == "ended" {
                 core_host::spawn(async move {
@@ -361,23 +365,23 @@ fn caller(call: &CallState) -> String {
 }
 
 fn phone_name(device: DeviceId) -> String {
-    core_host::host().hub.read(|s| s.name_of(&device)).unwrap_or_else(|| "your phone".into())
+    core_host::host().hub.read(|s| s.name_of(&device)).unwrap_or_else(|| tr!("App", "your phone"))
 }
 
 fn show_ringing(device: DeviceId, call: &CallState, silenced: bool) {
     let mut actions = Vec::new();
     if can_control_call(device, call) {
-        actions.push((CALL_ANSWER.to_owned(), "Answer".to_owned()));
-        actions.push((CALL_DECLINE.to_owned(), "Decline".to_owned()));
+        actions.push((CALL_ANSWER.to_owned(), tr!("Calls", "Answer")));
+        actions.push((CALL_DECLINE.to_owned(), tr!("Calls", "Decline")));
         // An app plays its own ringtone: there's nothing for the phone to silence.
         if !silenced && call.app.is_none() {
-            actions.push((ACTION_SILENCE.to_owned(), "Silence".to_owned()));
+            actions.push((ACTION_SILENCE.to_owned(), tr!("Calls", "Silence")));
         }
     }
     // The number under the name, when there's a name; or the app a call is in.
     let body = match (&call.app, caller_name(call), &call.number) {
         (Some(app), _, _) => tr!("Calls", "%1 call on %2", app, phone_name(device)),
-        (None, Some(_), Some(number)) => format!("{number} · on {}", phone_name(device)),
+        (None, Some(_), Some(number)) => tr!("Calls", "%1 · on %2", number, phone_name(device)),
         _ => tr!("Calls", "Calling %1", phone_name(device)),
     };
     toast::show(Toast {
@@ -405,24 +409,24 @@ fn show_in_progress(device: DeviceId, call: &CallState) {
     let mut actions = Vec::new();
     if let Some(controls) = &call.controls {
         actions.push(if controls.muted {
-            (ACTION_UNMUTE.to_owned(), "Unmute".to_owned())
+            (ACTION_UNMUTE.to_owned(), tr!("Calls", "Unmute"))
         } else {
-            (ACTION_MUTE.to_owned(), "Mute".to_owned())
+            (ACTION_MUTE.to_owned(), tr!("Calls", "Mute"))
         });
         actions.push(if controls.speaker {
-            (ACTION_EARPIECE.to_owned(), "Earpiece".to_owned())
+            (ACTION_EARPIECE.to_owned(), tr!("Calls", "Earpiece"))
         } else {
-            (ACTION_SPEAKER.to_owned(), "Speaker".to_owned())
+            (ACTION_SPEAKER.to_owned(), tr!("Calls", "Speaker"))
         });
     }
-    actions.push((CALL_END.to_owned(), "End".to_owned()));
+    actions.push((CALL_END.to_owned(), tr!("Calls", "End")));
     toast::show(Toast {
         device: TOAST_GROUP.into(),
         key: format!("{ACTIVE}{}", key(device, &call.id)),
         title: tr!("Calls", "On a call with %1", caller(call)),
         body: match &call.app {
             Some(app) => tr!("Calls", "%1 call on %2", app, phone_name(device)),
-            None => format!("On {}", phone_name(device)),
+            None => tr!("Calls", "On %1", phone_name(device)),
         },
         attribution: "NectarLink".into(),
         icon: caller_photo(device, call),
@@ -474,7 +478,7 @@ fn show_missed(device: DeviceId, call: &CallState) {
         device: TOAST_GROUP.into(),
         key: format!("missed {}", key(device, &call.id)),
         title: tr!("Calls", "Missed call from %1", caller(call)),
-        body: format!("On {}", phone_name(device)),
+        body: tr!("Calls", "On %1", phone_name(device)),
         attribution: "NectarLink".into(),
         icon: caller_photo(device, call),
         image: None,
@@ -1039,14 +1043,15 @@ fn save_contact_photos(device: DeviceId, contacts: &[Contact]) -> HashMap<String
 }
 
 /// Why a call couldn't be placed, for the user.
-pub fn dial_problem(error: &Error) -> &'static str {
+pub fn dial_problem(error: &Error) -> String {
     match error {
-        Error::Denied => "Calls are turned off for this phone.",
-        Error::Unsupported => {
+        Error::Denied => tr!("Calls", "Calls are turned off for this phone."),
+        Error::Unsupported => tr!(
+            "Calls",
             "The phone doesn't place calls for this PC. Allow it in the NectarLink app on the phone."
-        }
-        Error::Offline | Error::NotPaired | Error::Timeout => "The phone isn't connected.",
-        _ => "The phone couldn't place that call.",
+        ),
+        Error::Offline | Error::NotPaired | Error::Timeout => tr!("Calls", "The phone isn't connected."),
+        _ => tr!("Calls", "The phone couldn't place that call."),
     }
 }
 

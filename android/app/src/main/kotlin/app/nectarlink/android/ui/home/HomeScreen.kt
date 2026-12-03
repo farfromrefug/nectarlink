@@ -71,12 +71,15 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -179,6 +182,7 @@ import kotlinx.coroutines.withContext
 @Composable
 fun HomeScreen(
     state: CoreState,
+    showNowPlaying: Boolean,
     /** The crash card, when there's a crash to offer to report. */
     crashCard: (@Composable () -> Unit)? = null,
     onRing: (id: String, on: Boolean) -> Unit,
@@ -278,6 +282,8 @@ fun HomeScreen(
     val reducedMotion = LocalReducedMotion.current
     val isGlass = LocalGlassTheme.current
     val anyModalOpen = browseFilesPcId != null || showClipboardHistory || showTimeline
+    // "Allow once?" while this phone can't tell if it's near the PC asking (#862).
+    val proximityAsks by app.nectarlink.android.proximity.ProximityPrompts.asks.collectAsStateWithLifecycle()
 
     LaunchedEffect(highlightTarget) {
         val target = highlightTarget ?: return@LaunchedEffect
@@ -323,6 +329,7 @@ fun HomeScreen(
                 if (state.webcamRequest != null) add("webcam_request")
                 if (state.micRequestFrom?.takeIf { it != micStreamingTo } != null) add("mic_request")
                 if (state.storageRequestedFrom != null) add("storage_request")
+                proximityAsks.forEach { add("proximity_ask_${it.id}") }
                 if (crashCard != null) add("crash_card")
                 add("update_card")
                 if (!backgroundServiceEnabled) add("background_connection_off")
@@ -705,6 +712,38 @@ fun HomeScreen(
                 }
             }
         }
+        proximityAsks.forEach { ask ->
+            val question = app.nectarlink.android.proximity.allowOnceText(ask.what) ?: return@forEach
+            item(key = "proximity_ask_${ask.id}", contentType = "request") {
+                Surface(
+                    shape = MaterialTheme.shapes.extraLarge,
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(20.dp)) {
+                        Text(
+                            ask.pcName,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            stringResource(question, ask.pcName),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = { app.nectarlink.android.proximity.ProximityPrompts.answer(ask.id, true) }) {
+                                Text(stringResource(R.string.proximity_allow_once))
+                            }
+                            OutlinedButton(onClick = { app.nectarlink.android.proximity.ProximityPrompts.answer(ask.id, false) }) {
+                                Text(stringResource(R.string.action_not_now))
+                            }
+                        }
+                    }
+                }
+            }
+        }
         if (crashCard != null) {
             item(key = "crash_card", contentType = "request") { crashCard() }
         }
@@ -758,35 +797,37 @@ fun HomeScreen(
         }
         // Everything that plays, on the PCs and here (#536). A single PC player
         // is already on its PC's card, so this shows for two or more, or the phone's own.
-        item(key = "media_center", contentType = "media_center") {
-            val context = LocalContext.current
-            val core = remember(context) { (context.applicationContext as? NectarlinkApplication)?.core }
-            if (core != null) {
-                val pcPlayers by core.pcMedia.all.collectAsStateWithLifecycle()
-                val phonePlayers by core.phoneMedia.players.collectAsStateWithLifecycle()
-                val entries = remember(pcPlayers, phonePlayers, state.devices) {
-                    mediaEntries(pcPlayers, phonePlayers, state.devices.associate { it.id to it.deckState })
-                }
-                if (entries.size > 1 || entries.any { it is MediaEntry.OnPhone }) {
-                    MediaCenterCard(
-                        entries = entries,
-                        onPcCommand = { pc, player, action, position ->
-                            if (action == app.nectarlink.core.MediaAction.SEEK && position != null) {
-                                core.pcMedia.seek(pc, player, position.toLong())
-                            } else {
-                                core.pcMedia.command(pc, player, action)
-                            }
-                        },
-                        onPhoneCommand = { player, action, position -> core.phoneMedia.control(player, action, position) },
-                        onSetPcAudio = onSetPcAudio,
-                        onPickPcOutput = core::setPcAudioOutput,
-                    )
+        if (showNowPlaying) {
+            item(key = "media_center", contentType = "media_center") {
+                val context = LocalContext.current
+                val core = remember(context) { (context.applicationContext as? NectarlinkApplication)?.core }
+                if (core != null) {
+                    val pcPlayers by core.pcMedia.all.collectAsStateWithLifecycle()
+                    val phonePlayers by core.phoneMedia.players.collectAsStateWithLifecycle()
+                    val entries = remember(pcPlayers, phonePlayers, state.devices) {
+                        mediaEntries(pcPlayers, phonePlayers, state.devices.associate { it.id to it.deckState })
+                    }
+                    if (entries.size > 1 || entries.any { it is MediaEntry.OnPhone }) {
+                        MediaCenterCard(
+                            entries = entries,
+                            onPcCommand = { pc, player, action, position ->
+                                if (action == app.nectarlink.core.MediaAction.SEEK && position != null) {
+                                    core.pcMedia.seek(pc, player, position.toLong())
+                                } else {
+                                    core.pcMedia.command(pc, player, action)
+                                }
+                            },
+                            onPhoneCommand = { player, action, position -> core.phoneMedia.control(player, action, position) },
+                            onSetPcAudio = onSetPcAudio,
+                            onPickPcOutput = core::setPcAudioOutput,
+                        )
+                    }
                 }
             }
         }
-        // The paired devices: PCs first. Two or more swipe from one to the
-        // next instead of stacking down the page (#651).
-        val deviceCards = state.devices.filter { !it.isAndroid } + state.devices.filter { it.isAndroid }
+        // The paired devices: connected first, then PCs. Two or more swipe from
+        // one to the next instead of stacking down the page (#651).
+        val deviceCards = homeDeviceCards(state.devices, state.connectedOrder)
         if (deviceCards.size > 1) {
             item(key = DEVICE_PAGER_KEY, contentType = "device_pager") {
                 DevicePager(devices = deviceCards) { device -> deviceCard(device) }
@@ -1961,57 +2002,80 @@ private fun PcCard(
                                 }
                             }
                         }
-                    }
-                    // Notes between the two (#698); the history reads while it's away too.
-                    FilledTonalButton(
-                        contentPadding = CardButtonPadding,
-                        colors = tonal,
-                        onClick = { onChat(device.id) },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_chat),
-                            contentDescription = null,
-                            modifier = Modifier.size(15.dp),
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        ButtonLabel(stringResource(R.string.action_chat))
-                    }
-                }
-
-                // 3. Live PC media, master volume, mute, and active output device bar
-                val deckState = device.deckState
-                if (device.online) {
-                    PcAudioCardSection(
-                        pcId = device.id,
-                        pcName = device.name,
-                        deckState = deckState,
-                        ink = ink,
-                        onSetPcAudio = { vol, muted -> onSetPcAudio(device.id, vol, muted) },
-                        micAvailable = micOn || device.has("media.phone_mic"),
-                        micOn = micOn,
-                        onToggleMic = onToggleMic,
-                    )
-                    // The PC's Wi-Fi and Bluetooth (#636).
-                    PcRadioSwitches(
-                        pcName = device.name,
-                        state = deckState,
-                        onSet = { wifi, bluetooth -> onSetPcRadio(device.id, wifi, bluetooth) },
-                    )
-                    // The phone's sound on the PC, started from here (#398) and
-                    // brought back to the phone from the same button (#521).
-                    if (device.has("mirroring.sound_from_phone") || soundOnPcNow) {
+                        // Notes between the two (#698); the history reads while it's away too.
+                        // In this column: AnimatedVisibility stacks its children on top of
+                        // each other, which drew it over the buttons above (#752).
                         FilledTonalButton(
                             contentPadding = CardButtonPadding,
                             colors = tonal,
-                            onClick = { if (soundOnPcNow) onStopSound() else onPhoneSoundOnPc(device.id) },
+                            onClick = { onChat(device.id) },
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            ButtonLabel(
-                                stringResource(
-                                    if (soundOnPcNow) R.string.action_phone_sound_back else R.string.action_phone_sound_on_pc,
-                                ),
+                            Icon(
+                                painter = painterResource(R.drawable.ic_chat),
+                                contentDescription = null,
+                                modifier = Modifier.size(15.dp),
                             )
+                            Spacer(Modifier.width(6.dp))
+                            ButtonLabel(stringResource(R.string.action_chat))
+                        }
+                    }
+                }
+
+                // 3. What the PC plays, its volume and microphone, and the phone's sound on
+                // the PC. A section of its own: without a title it read as part of the one
+                // above it, all the more with that one folded (#770).
+                val deckState = device.deckState
+                val pcMedia = remember(context) {
+                    (context.applicationContext as? NectarlinkApplication)?.core?.pcMedia
+                }
+                val mediaSummary = pcMedia?.let { media ->
+                    val summaries by media.summaries.collectAsStateWithLifecycle()
+                    summaries[device.id]
+                }
+                val phoneSoundButton = device.has("mirroring.sound_from_phone") || soundOnPcNow
+                if (device.online && (mediaSummary != null || deckState != null || phoneSoundButton)) {
+                    FoldableSectionTitle(
+                        title = stringResource(R.string.home_section_sound),
+                        folded = HomeFolds.SOUND in folds,
+                        color = sectionLabelColor,
+                        chevron = ChevronDownIcon,
+                        onToggle = { HomeFolds.toggle(context, HomeFolds.SOUND) },
+                        top = 2.dp,
+                    )
+                    AnimatedVisibility(
+                        visible = HomeFolds.SOUND !in folds,
+                        enter = if (reducedMotion) EnterTransition.None else expandVertically() + fadeIn(),
+                        exit = if (reducedMotion) ExitTransition.None else shrinkVertically() + fadeOut(),
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            PcAudioCardSection(
+                                mediaSummary = mediaSummary,
+                                pcId = device.id,
+                                pcName = device.name,
+                                deckState = deckState,
+                                ink = ink,
+                                onSetPcAudio = { vol, muted -> onSetPcAudio(device.id, vol, muted) },
+                                micAvailable = micOn || device.has("media.phone_mic"),
+                                micOn = micOn,
+                                onToggleMic = onToggleMic,
+                            )
+                            // The phone's sound on the PC, started from here (#398) and
+                            // brought back to the phone from the same button (#521).
+                            if (phoneSoundButton) {
+                                FilledTonalButton(
+                                    contentPadding = CardButtonPadding,
+                                    colors = tonal,
+                                    onClick = { if (soundOnPcNow) onStopSound() else onPhoneSoundOnPc(device.id) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    ButtonLabel(
+                                        stringResource(
+                                            if (soundOnPcNow) R.string.action_phone_sound_back else R.string.action_phone_sound_on_pc,
+                                        ),
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -2031,6 +2095,14 @@ private fun PcCard(
                     exit = if (reducedMotion) ExitTransition.None else shrinkVertically() + fadeOut(),
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        // The PC's Wi-Fi and Bluetooth (#636).
+                        if (device.online) {
+                            PcRadioSwitches(
+                                pcName = device.name,
+                                state = deckState,
+                                onSet = { wifi, bluetooth -> onSetPcRadio(device.id, wifi, bluetooth) },
+                            )
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -2221,6 +2293,7 @@ private fun mediaClock(ms: Long): String {
 
 @Composable
 private fun PcAudioCardSection(
+    mediaSummary: app.nectarlink.android.media.PcMedia.Summary?,
     pcId: String,
     pcName: String,
     deckState: DeckState?,
@@ -2237,12 +2310,6 @@ private fun PcAudioCardSection(
     val volumeInk = if (cardColors?.exact == true) ink else ink.copy(alpha = 0.85f)
     val pcMedia = remember(context) {
         (context.applicationContext as? NectarlinkApplication)?.core?.pcMedia
-    }
-    val mediaSummary = if (pcMedia != null) {
-        val summaries by pcMedia.summaries.collectAsStateWithLifecycle()
-        summaries[pcId]
-    } else {
-        null
     }
     if (mediaSummary == null && deckState == null) return
 
@@ -3468,9 +3535,13 @@ private fun TimelineDialog(
     var deviceFilter by remember { mutableStateOf<String?>(null) }
     var pagedEntries by remember { mutableStateOf<List<TimelineEntry>>(state.timeline) }
     var hasMore by remember { mutableStateOf(state.timelineHasMore) }
+    var loadingMore by remember { mutableStateOf(false) }
+    // Bumped whenever the list starts over, so a page asked for before that is dropped.
+    var listGeneration by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(state.timeline, search, kindFilter, deviceFilter) {
+        listGeneration++
         val trimmed = search.trim().takeIf { it.isNotEmpty() }
         if (trimmed == null && kindFilter == null && deviceFilter == null) {
             pagedEntries = state.timeline
@@ -3564,14 +3635,19 @@ private fun TimelineDialog(
                     else -> {
                         val todayLabel = stringResource(R.string.timeline_today)
                         val yesterdayLabel = stringResource(R.string.timeline_yesterday)
-                        val dayLabels = remember(pagedEntries, todayLabel, yesterdayLabel) {
-                            timelineDayLabels(pagedEntries, todayLabel, yesterdayLabel)
+                        // The list's content runs again by itself when a state it reads
+                        // changes, before this composable has made new labels: reading
+                        // `pagedEntries` in there could see more entries than `dayLabels`
+                        // has (#699). Both come from this one read instead.
+                        val entries = pagedEntries
+                        val dayLabels = remember(entries, todayLabel, yesterdayLabel) {
+                            timelineDayLabels(entries, todayLabel, yesterdayLabel)
                         }
                         LazyColumn(
                             modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            pagedEntries.forEachIndexed { idx, entry ->
+                            entries.forEachIndexed { idx, entry ->
                                 val dayLabel = dayLabels[idx]
                                 val prevDayLabel = if (idx > 0) dayLabels[idx - 1] else null
                                 if (dayLabel != prevDayLabel) {
@@ -3599,13 +3675,23 @@ private fun TimelineDialog(
                             if (hasMore) {
                                 item(key = "load_more") {
                                     OutlinedButton(
+                                        // A second tap while a page loads would add that page twice:
+                                        // a repeated key in this list crashes the app (#907, #918).
+                                        enabled = !loadingMore,
                                         onClick = {
+                                            val shown = pagedEntries
+                                            val generation = listGeneration
+                                            loadingMore = true
                                             scope.launch {
-                                                val trimmed = search.trim().takeIf { it.isNotEmpty() }
-                                                val next = queryPage(kindFilter, deviceFilter, trimmed, pagedEntries.size.toUInt())
-                                                if (next != null) {
-                                                    pagedEntries = pagedEntries + next.items
-                                                    hasMore = next.hasMore
+                                                try {
+                                                    val trimmed = search.trim().takeIf { it.isNotEmpty() }
+                                                    val next = queryPage(kindFilter, deviceFilter, trimmed, shown.size.toUInt())
+                                                    if (next != null && generation == listGeneration) {
+                                                        pagedEntries = appendTimelinePage(shown, next.items)
+                                                        hasMore = next.hasMore
+                                                    }
+                                                } finally {
+                                                    loadingMore = false
                                                 }
                                             }
                                         },
@@ -3807,9 +3893,21 @@ private fun TimelineRow(
     }
 }
 
+/** A PC file or folder's key in the files list. */
+private fun RemoteStorageEntry.listKey(): String = path.ifEmpty { name }
+
 /** What a timeline entry shows as its title: a note's text, which it keeps in `detail` (#698). */
 internal fun timelineTitle(entry: TimelineEntry): String =
     if (entry.kind == TimelineKind.MESSAGE) entry.detail else entry.title
+
+/**
+ * [page] after [shown], each entry once: paging by offset repeats a row when
+ * the timeline changed between pages, and the list's keys must be unique.
+ */
+internal fun appendTimelinePage(shown: List<TimelineEntry>, page: List<TimelineEntry>): List<TimelineEntry> {
+    val ids = shown.mapTo(HashSet()) { it.id }
+    return shown + page.filter { ids.add(it.id) }
+}
 
 private fun timelineDayLabels(
     entries: List<TimelineEntry>,
@@ -3886,7 +3984,8 @@ private fun PcFilesSheet(
         loading = true
         onListFiles(currentPath) { folder ->
             problem = folder.problem
-            entries = folder.entries.sortedWith(
+            // The list's keys come from the PC, and a repeated key crashes the app.
+            entries = folder.entries.distinctBy { it.listKey() }.sortedWith(
                 compareBy<RemoteStorageEntry> { !it.isDirectoryEntry() }
                     .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name },
             )
@@ -4045,7 +4144,7 @@ private fun PcFilesSheet(
                             .heightIn(max = 420.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        items(entries, key = { it.path.ifEmpty { it.name } }) { entry ->
+                        items(entries, key = { it.listKey() }) { entry ->
                             val isDir = entry.isDirectoryEntry()
                             val resolvedPath = entry.path.ifEmpty {
                                 if (currentPath.isEmpty()) entry.name else "$currentPath/${entry.name}"
@@ -4197,7 +4296,7 @@ private val SendArrowIcon: ImageVector by lazy {
     )
 }
 
-private val ChevronDownIcon: ImageVector by lazy {
+internal val ChevronDownIcon: ImageVector by lazy {
     softContinuousVector(
         name = "ChevronDown",
         svgPath = "M6,9L12,15L18,9",
@@ -4293,11 +4392,26 @@ private fun queueKindLabel(kind: FfiQueueKind): Int = when (kind) {
 
 /**
  * Two or more paired devices' cards, side by side: a swipe goes from one to
- * the next, and dots say which is shown (#651).
+ * the next, and dots say which is shown (#651). When the order changes (a
+ * device connects or goes away) the card shown stays in view.
  */
 @Composable
 private fun DevicePager(devices: List<Device>, card: @Composable (Device) -> Unit) {
     val pager = androidx.compose.foundation.pager.rememberPagerState(pageCount = { devices.size })
+    val latest by rememberUpdatedState(devices)
+    var shown by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(pager) {
+        snapshotFlow { pager.currentPage }.collect { shown = latest.getOrNull(it)?.id }
+    }
+    LaunchedEffect(devices) {
+        val page = devices.indexOfFirst { it.id == shown }
+        if (page < 0) {
+            // The one shown was unpaired: the card now in its place is.
+            shown = devices.getOrNull(pager.currentPage)?.id
+        } else if (page != pager.currentPage && !pager.isScrollInProgress) {
+            pager.scrollToPage(page)
+        }
+    }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         androidx.compose.foundation.pager.HorizontalPager(
             state = pager,

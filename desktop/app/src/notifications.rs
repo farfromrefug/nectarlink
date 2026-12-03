@@ -173,13 +173,27 @@ pub fn notification_otp(n: &Notification) -> Option<String> {
 /// phone or keeping it in any clipboard history (ours or Windows'). Never
 /// logs the code.
 pub fn copy_otp(code: &str) {
+    copy_otp_as(code, false);
+}
+
+/// [`copy_otp`]; `automatically` when no one asked, which takes it off the
+/// clipboard again later (`crate::otp::copied`).
+fn copy_otp_as(code: &str, automatically: bool) {
     let trimmed = code.trim();
     if trimmed.is_empty() {
         return;
     }
-    if crate::win::clipboard::write_private(trimmed).is_ok() {
+    if let Ok(mark) = crate::win::clipboard::write_secret(trimmed) {
+        crate::otp::copied(trimmed, automatically, mark);
         crate::bridge::app::show_message(tr!("Notifications", "Code copied"));
     }
+}
+
+/// A one-time code arrived from the phone: kept for the shortcut that types
+/// it, and copied when the setting says so.
+pub fn otp_received(code: &str) {
+    crate::otp::received(code);
+    maybe_auto_copy_otp(code);
 }
 
 /// Copies a notification's text, with its title on the line before when
@@ -224,7 +238,7 @@ pub fn maybe_auto_copy_otp(code: &str) {
         }
         *last = Some((trimmed.to_owned(), now));
     }
-    copy_otp(trimmed);
+    copy_otp_as(trimmed, true);
 }
 
 /// Pictures from notifications, kept a day longer than their history lasts.
@@ -234,6 +248,11 @@ fn keep_images() -> std::time::Duration {
 
 pub(crate) fn images_dir() -> std::path::PathBuf {
     core_host::host().data_dir.join("cache").join("images")
+}
+
+/// [`images_dir`], when the host has been started (unit tests run without one).
+pub(crate) fn try_images_dir() -> Option<std::path::PathBuf> {
+    core_host::try_host().map(|h| h.data_dir.join("cache").join("images"))
 }
 
 /// Saves the pictures an event's notifications carry; returns where each
@@ -397,6 +416,11 @@ pub fn update_toasts(event: &NodeEvent) {
                 quiet_device_toasts(*device);
             }
         }
+        // The phone moved away and holds its notifications (#862): what
+        // popped up before goes too, so nothing stays on an unattended screen.
+        NodeEvent::Proximity { device, view: Some(view) } if view.notifications_held() => {
+            quiet_device_toasts(*device);
+        }
         NodeEvent::DeviceRemoved(device) => {
             toasted(|t| t.remove(device));
             live_toasts(|l| l.retain(|(d, _)| d != device));
@@ -438,7 +462,7 @@ fn show(device: DeviceId, n: &Notification) {
     let otp = notification_otp(n);
     if let Some(code) = &otp {
         otp_codes(|c| c.insert((device, n.key.clone()), code.clone()));
-        maybe_auto_copy_otp(code);
+        otp_received(code);
     }
     let (device_name, icon, rule, image, phone_dnd) = core_host::host().hub.read(|s| {
         let dnd = s.toggles.get(&device).is_some_and(|t| t.dnd);
@@ -709,6 +733,7 @@ pub fn dismiss(device: &str, key: String) {
         s.mark_cleared(device, &key);
         s.apply(&NodeEvent::NotificationRemoved { device, key: key.clone() })
     });
+    crate::badges::publish();
     toasted(|t| t.get_mut(&device).map(|keys| keys.remove(&key)));
     live_toasts(|l| l.remove(&(device, key.clone())));
     otp_codes(|c| c.remove(&(device, key.clone())));
@@ -760,6 +785,41 @@ mod tests {
         assert_eq!(notification_text("Mum", "See you at 6"), "Mum\nSee you at 6");
         assert_eq!(notification_text(" Mum ", ""), "Mum");
         assert_eq!(notification_text("  ", "  "), "");
+    }
+
+    #[test]
+    fn pop_ups_go_when_the_phone_holds_notifications_for_being_away() {
+        use nectarlink_core::{ProximityGates, ProximityLevel, ProximityState, ProximityView};
+        let device = DeviceId([0x86; 32]);
+        let toast = |key: &str| {
+            toasted(|t| t.entry(device).or_default().insert(key.to_owned()));
+            live_toasts(|l| l.insert((device, key.to_owned())));
+        };
+        let shown = || toasted(|t| t.get(&device).map_or(0, HashSet::len));
+        let view = |state, notify| ProximityView {
+            state,
+            reason: None,
+            level: ProximityLevel::Room,
+            gates: ProximityGates { notify, control: false, clipboard: false },
+            override_until_ms: None,
+            rssi_dbm: None,
+            pc_beacon: None,
+            scanning: false,
+        };
+        toast("a");
+        // Near, or away with notifications not limited: they stay.
+        update_toasts(&NodeEvent::Proximity { device, view: Some(view(ProximityState::Near, true)) });
+        update_toasts(&NodeEvent::Proximity { device, view: Some(view(ProximityState::Away, false)) });
+        update_toasts(&NodeEvent::Proximity { device, view: None });
+        assert_eq!(shown(), 1);
+
+        update_toasts(&NodeEvent::Proximity { device, view: Some(view(ProximityState::Away, true)) });
+        assert_eq!(shown(), 0);
+        assert!(!live_toasts(|l| l.iter().any(|(d, _)| *d == device)));
+        // Can't tell counts as away.
+        toast("b");
+        update_toasts(&NodeEvent::Proximity { device, view: Some(view(ProximityState::Unknown, true)) });
+        assert_eq!(shown(), 0);
     }
 
     #[test]

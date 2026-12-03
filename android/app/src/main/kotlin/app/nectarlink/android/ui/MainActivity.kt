@@ -168,6 +168,7 @@ class MainActivity : ComponentActivity() {
             handleWebcamIntent(intent)
             handleReportsIntent(intent)
             handleChatIntent(intent)
+            handleProximityIntent(intent)
         }
 
         setContent {
@@ -202,6 +203,13 @@ class MainActivity : ComponentActivity() {
                         state = state,
                         appearance = appearance,
                         preferences = preferences,
+                        onQuitApp = {
+                            val stopped = (application as NectarlinkApplication).quitApp()
+                            lifecycleScope.launch {
+                                stopped.join()
+                                finishAndRemoveTask()
+                            }
+                        },
                         starAskedNow = starAskedNow,
                         requestedRemotePc = requestedRemotePc,
                         requestedRemoteMode = requestedRemoteMode,
@@ -288,6 +296,14 @@ class MainActivity : ComponentActivity() {
         handleWebcamIntent(intent)
         handleReportsIntent(intent)
         handleChatIntent(intent)
+        handleProximityIntent(intent)
+    }
+
+    /** A PC's "Ask on phone" (#862): Settings opens at that PC's away limits. */
+    private fun handleProximityIntent(intent: Intent?) {
+        val pc = intent?.getStringExtra(app.nectarlink.android.proximity.ProximitySettingsAsks.EXTRA_OPEN_PC) ?: return
+        intent.removeExtra(app.nectarlink.android.proximity.ProximitySettingsAsks.EXTRA_OPEN_PC)
+        app.nectarlink.android.proximity.ProximitySettingsAsks.requestOpen(pc)
     }
 
     /** A note's notification: the chat with that device opens. */
@@ -411,6 +427,7 @@ private fun App(
     state: CoreState,
     appearance: Appearance,
     preferences: Preferences,
+    onQuitApp: () -> Unit,
     starAskedNow: Boolean,
     requestedRemotePc: String?,
     requestedRemoteMode: RemoteMode,
@@ -472,6 +489,17 @@ private fun App(
         chatAsked?.let {
             chatDeviceId = it
             app.nectarlink.android.chat.ChatNotifications.opened()
+        }
+    }
+    var proximityFocusPc by remember { mutableStateOf<String?>(null) }
+    val proximityAsked by app.nectarlink.android.proximity.ProximitySettingsAsks.open.collectAsStateWithLifecycle()
+    val appContext = LocalContext.current.applicationContext
+    LaunchedEffect(proximityAsked) {
+        proximityAsked?.let {
+            tab = Tab.Settings
+            proximityFocusPc = it
+            app.nectarlink.android.proximity.ProximitySettingsAsks.opened()
+            app.nectarlink.android.proximity.ProximitySettingsAsks.dismiss(appContext, it)
         }
     }
     var webcamAutoStart by rememberSaveable { mutableStateOf(false) }
@@ -947,6 +975,7 @@ private fun App(
                     val recorderSession by recorderFlow.collectAsStateWithLifecycle(recorderInitial)
                     val touchpadSensitivity by preferences.touchpadSensitivity.collectAsStateWithLifecycle()
                     val suggestClipboardActions by preferences.suggestClipboardActions.collectAsStateWithLifecycle()
+                    val showNowPlaying by preferences.showNowPlaying.collectAsStateWithLifecycle()
                     val volumeKeysControlPc by preferences.volumeKeysControlPc.collectAsStateWithLifecycle()
                     val pcSoundBufferMs by preferences.pcSoundBufferMs.collectAsStateWithLifecycle()
                     val quietWhileUsingPc by preferences.quietWhileUsingPc.collectAsStateWithLifecycle()
@@ -990,6 +1019,7 @@ private fun App(
                             Tab.Home -> saveableStateHolder.SaveableStateProvider("tab_home") {
                                 HomeScreen(
                                     state = state,
+                                    showNowPlaying = showNowPlaying,
                                     crashCard = crashCard?.let { card ->
                                         {
                                             val context = LocalContext.current
@@ -1195,6 +1225,8 @@ private fun App(
                                     onClearClipboardHistory = core::clearClipboardHistory,
                                     suggestClipboardActions = suggestClipboardActions,
                                     onSetSuggestClipboardActions = preferences::updateSuggestClipboardActions,
+                                    showNowPlaying = showNowPlaying,
+                                    onShowNowPlaying = preferences::updateShowNowPlaying,
                                     volumeKeysControlPc = volumeKeysControlPc,
                                     onSetVolumeKeysControlPc = preferences::updateVolumeKeysControlPc,
                                     pcSoundBufferMs = pcSoundBufferMs,
@@ -1232,8 +1264,11 @@ private fun App(
                                         featuresGuideOpen = true
                                     },
                                     onReportProblem = { reportOpen = true },
+                                    onQuitApp = onQuitApp,
                                     highlightTarget = pendingHighlightTarget,
                                     onHighlightConsumed = { pendingHighlightTarget = null },
+                                    proximityFocusPc = proximityFocusPc,
+                                    onProximityFocused = { proximityFocusPc = null },
                                     modifier = Modifier.fillMaxSize(),
                                 )
                             }
