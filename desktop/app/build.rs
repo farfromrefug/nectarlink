@@ -500,6 +500,8 @@ fn main() {
         );
     } else if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         build_macos_audio_loopback();
+        build_macos_notifications();
+        build_macos_sysext();
         build_macos_contacts();
         build_macos_share();
         build_macos_window();
@@ -558,6 +560,24 @@ fn build_macos_share() {
         .flag("-fobjc-arc")
         .flag("-std=c++17")
         .compile("nectarlink_mac_share");
+}
+
+fn build_macos_notifications() {
+    println!("cargo::rerun-if-changed=cpp/mac_notifications.mm");
+    cc::Build::new()
+        .file("cpp/mac_notifications.mm")
+        .flag("-fobjc-arc")
+        .flag("-std=c++17")
+        .compile("nectarlink_mac_notifications");
+}
+
+fn build_macos_sysext() {
+    println!("cargo::rerun-if-changed=cpp/mac_sysext.mm");
+    cc::Build::new()
+        .file("cpp/mac_sysext.mm")
+        .flag("-fobjc-arc")
+        .flag("-std=c++17")
+        .compile("nectarlink_mac_sysext");
 }
 
 fn build_macos_window() {
