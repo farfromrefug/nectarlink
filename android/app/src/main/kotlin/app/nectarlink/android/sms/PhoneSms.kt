@@ -107,7 +107,7 @@ internal class PhoneSms(context: Context, private val onChange: () -> Unit) {
                             addresses = people,
                             names = names,
                             snippet = snippet,
-                            date = c.getLong(1),
+                            date = maxOf(c.getLong(1), newestMessageDate(id) ?: 0L),
                             unread = if (c.getInt(4) == 0) unreadIn(id) else 0u,
                             fresh = if (c.getInt(4) == 0) unreadIn(id, unseenOnly = true) else 0u,
                             photo = people.singleOrNull()?.let(contacts::photo),
@@ -116,6 +116,30 @@ internal class PhoneSms(context: Context, private val onChange: () -> Unit) {
                 }
             }
         }.orEmpty()
+    }
+
+    /**
+     * The date (ms) of the newest text or picture message of a conversation, its own, or null when
+     * it has none. The conversation's own date is the time of the insert rounded down to the
+     * second, which can be before its newest text; a PC that deletes a conversation up to the date
+     * it showed would leave that text behind.
+     */
+    private fun newestMessageDate(thread: Long): Long? {
+        val text = resolver.query(
+            Telephony.Sms.CONTENT_URI,
+            arrayOf(Telephony.Sms.DATE),
+            "${Telephony.Sms.THREAD_ID} = ?",
+            arrayOf(thread.toString()),
+            "${Telephony.Sms.DATE} DESC LIMIT 1",
+        )?.use { c -> if (c.moveToFirst()) c.getLong(0) else null }
+        val picture = resolver.query(
+            Telephony.Mms.CONTENT_URI,
+            arrayOf(Telephony.Mms.DATE),
+            "${Telephony.Mms.THREAD_ID} = ?",
+            arrayOf(thread.toString()),
+            "${Telephony.Mms.DATE} DESC LIMIT 1",
+        )?.use { c -> if (c.moveToFirst()) c.getLong(0) * 1000 else null }
+        return listOfNotNull(text, picture).maxOrNull()
     }
 
     /**

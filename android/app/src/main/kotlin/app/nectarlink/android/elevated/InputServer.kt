@@ -295,17 +295,17 @@ object InputServer {
     internal class SmsDeleteRequest(val seq: Long, val thread: Long, val ids: SmsIds?, val before: Long?)
 
     /**
-     * `<seq> <thread>` (a whole conversation), `<seq> <thread> @<ms>` (a whole conversation, only
-     * what is dated up to then: the newest the PC showed) or `<seq> <thread> <sms:1,mms:2>` (some of
-     * its messages), or null when it's anything else. A list that doesn't parse is nothing, not a
-     * whole conversation.
+     * `<seq> <thread> @<ms>` (a whole conversation, only what is dated up to then: the newest the
+     * PC showed) or `<seq> <thread> <sms:1,mms:2>` (some of its messages), or null when it's
+     * anything else. A whole conversation without a date, or a list that doesn't parse, is
+     * nothing: there is no unbounded delete.
      */
     internal fun parseSmsDeleteRequest(rest: String): SmsDeleteRequest? {
         val parts = rest.trim().split(' ')
-        if (parts.size !in 2..3) return null
+        if (parts.size != 3) return null
         val seq = digitsToLong(parts[0]) ?: return null
         val thread = digitsToLong(parts[1])?.takeIf { it > 0 } ?: return null
-        val last = parts.getOrNull(2) ?: return SmsDeleteRequest(seq, thread, null, null)
+        val last = parts[2]
         if (last.startsWith("@")) {
             val before = digitsToLong(last.substring(1))?.takeIf { it > 0 } ?: return null
             return SmsDeleteRequest(seq, thread, null, before)
@@ -336,14 +336,16 @@ object InputServer {
         Regex("""\bread=(\d+)""").find(output)?.groupValues?.get(1)?.toIntOrNull()
 
     /**
-     * The selection of a deletion in a store: a whole conversation, or only the messages `ids` of
-     * it. A whole conversation is bounded by [before] (ms) when given, which keeps the texts that
-     * came after the PC last showed it; the picture messages' dates are in seconds.
+     * The selection of a deletion in a store: a whole conversation up to [before] (ms), which keeps
+     * the texts that came after the PC last showed it, or only the messages `ids` of it. A whole
+     * conversation always has a bound: there is no unbounded delete. The picture messages' dates
+     * are in seconds.
      */
     private fun smsDeleteWhere(store: String, thread: Long, ids: List<Long>?, before: Long?): String = when {
         ids != null -> "thread_id=$thread AND _id IN (${ids.joinToString(",")})"
-        before != null -> "thread_id=$thread AND date<=${if (store == "mms") before / 1000 else before}"
-        else -> "thread_id=$thread"
+        before != null ->
+            "thread_id=$thread AND date<=${if (store == "mms") before / 1000 else before}"
+        else -> throw IllegalArgumentException("a whole conversation needs a date to stop at")
     }
 
     /**
@@ -357,6 +359,7 @@ object InputServer {
         previousMode: String,
         before: Long? = null,
     ): List<Array<String>> {
+        require(ids != null || before != null) { "a whole conversation needs a date to stop at" }
         val stores = if (ids == null) {
             listOf("sms" to null, "mms" to null)
         } else {
@@ -371,6 +374,7 @@ object InputServer {
 
     /** What lists the messages a deletion should have removed (see [parseRowCount]), per store. */
     internal fun smsDeleteChecks(thread: Long, ids: SmsIds?, before: Long? = null): List<Array<String>> {
+        require(ids != null || before != null) { "a whole conversation needs a date to stop at" }
         val stores = if (ids == null) {
             listOf("sms" to null, "mms" to null)
         } else {

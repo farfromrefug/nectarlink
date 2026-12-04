@@ -169,13 +169,15 @@ database does.
 
 ### 2.6 Deleting
 
-`sms.delete` asks the phone to delete a whole conversation (no `messages`), or
+`sms.delete` asks the phone to delete a whole conversation (no `messages`, and
+then a `before`), or
 only the messages named, from its own messages, texts and picture messages
 (`sms:12`, `mms:7`, as `sms.messages` lists them; at most 100, anything else is
 `BAD_MESSAGE`). It cannot be undone and is **sent only when the user chooses it
 for that deletion**: a PC shows the choice each time and never sends it by
 default or for something else. A list of `messages` that is empty is a whole
 conversation, so a PC that names messages sends none rather than an empty list.
+There is no unbounded delete: see `before` below.
 
 As with §2.5, only the Elevated helper does it, one change at a time, with
 nothing but numbers in the shell's commands: a conversation is
@@ -184,12 +186,19 @@ and messages by their numbers and the `thread_id`, so a number of another
 conversation deletes nothing.
 
 A whole conversation carries `before`, the date (ms) of its newest message the
-PC showed, and the phone deletes only what is dated up to then (`date<=before`;
-the picture messages' dates are in seconds there, so `before / 1000`): a text
-that arrived after the PC last loaded the list stays, because the user never
-saw it. A PC sends it with every whole-conversation delete; without it the phone
-deletes the whole conversation. `before` is a positive number, and is not used
-with `messages`, which name exactly what goes.
+PC showed, and the phone deletes only what is dated up to then: a text that
+arrived after the PC last loaded the list stays, because the user never saw it.
+`before` is **required** when `messages` is empty (a request without it is
+`BAD_MESSAGE`, and a PC doesn't send one), a positive number, and not used with
+`messages`, which name exactly what goes.
+
+The phone deletes the texts dated up to `before` (`date<=before`) and the picture
+messages, whose dates are in seconds, up to `before / 1000`. A PC sends the
+`date` it showed for the conversation (`sms.threads`, or its newest message once
+open), so a phone lists the newest message's own date as the conversation's
+`date`, not the conversation's database date: that one is the time of the insert
+rounded down to the second and can be before the newest text, which a delete up
+to it would leave behind.
 
 The phone reads back and answers `ok` only when
 nothing it was asked to delete remains; the phone's messages drop an emptied

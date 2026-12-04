@@ -1608,19 +1608,20 @@ object Elevated {
 
     /**
      * Deletes a conversation of the phone's messages ([ids] empty), or only those of its messages
-     * (`sms:12`, `mms:7`), through the helper. A whole conversation goes only up to [before] (ms)
-     * when it's given. True only when nothing of it reads back.
+     * (`sms:12`, `mms:7`), through the helper. A whole conversation goes only up to [before] (ms),
+     * which it must have: no bound, no delete. True only when nothing of it reads back.
      */
     fun deleteSms(thread: Long, ids: List<Pair<Boolean, Long>>, before: Long? = null): Boolean {
-        if (thread <= 0 || ids.any { it.second <= 0 } || before != null && (before <= 0 || ids.isNotEmpty())) {
+        if (thread <= 0 || ids.any { it.second <= 0 } || before != null && (before <= 0 || ids.isNotEmpty()) ||
+            ids.isEmpty() && before == null
+        ) {
             return false
         }
         return smsWrite { seq ->
             val list = ids.joinToString(",") { (mms, id) -> "${if (mms) "mms" else "sms"}:$id" }
             when {
                 list.isNotEmpty() -> "SD $seq $thread $list"
-                before != null -> "SD $seq $thread @$before"
-                else -> "SD $seq $thread"
+                else -> "SD $seq $thread @$before"
             }
         }
     }
