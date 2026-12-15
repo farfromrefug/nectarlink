@@ -17,6 +17,7 @@
 #include <string.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <chrono>
 #include <mutex>
 #include <vector>
@@ -225,51 +226,68 @@ static void fit_frame(const uint8_t *src, size_t src_stride, uint32_t src_w, uin
 }
 
 // The phone encodes a fixed landscape canvas and letterboxes a portrait
-// picture inside it, so the bars arrive as part of the video. They are flat
-// black; this finds the picture between them so the camera can show it alone.
+// picture inside it (GlSurfacePipe clears the canvas to a flat dark colour,
+// about RGB 18,19,23), so the bars arrive as part of the video. This finds the
+// picture between them so the camera can show it alone.
 struct Content {
     uint32_t x, y, w, h;
     bool operator==(const Content &o) const { return x == o.x && y == o.y && w == o.w && h == o.h; }
 };
 
-static inline bool is_black(uint32_t px) {
-    return ((px & 0xFF) | ((px >> 8) & 0xFF) | ((px >> 16) & 0xFF)) <= 8;
+static inline int channel(uint32_t px, int shift) {
+    return (int)((px >> shift) & 0xFF);
 }
 
-static bool column_black(const uint8_t *src, size_t stride, uint32_t w, uint32_t h, uint32_t x) {
-    (void)w;
-    const uint32_t step = std::max<uint32_t>(1, h / 64);
-    for (uint32_t y = 0; y < h; y += step) {
-        if (!is_black(*(const uint32_t *)(src + (size_t)y * stride + (size_t)x * 4))) {
+// Whether a pixel is the bar colour `ref`: close to it, and dark. Encoding
+// noise moves a flat colour by a few levels; a real scene moves it more.
+static inline bool is_bar(uint32_t px, uint32_t ref) {
+    for (int shift = 0; shift <= 16; shift += 8) {
+        const int v = channel(px, shift);
+        if (v > 64 || std::abs(v - channel(ref, shift)) > 6) {
             return false;
         }
     }
-    return is_black(*(const uint32_t *)(src + (size_t)(h - 1) * stride + (size_t)x * 4));
+    return true;
 }
 
-static bool row_black(const uint8_t *src, size_t stride, uint32_t w, uint32_t y) {
+static bool column_is_bar(const uint8_t *src, size_t stride, uint32_t h, uint32_t x, uint32_t ref) {
+    const uint32_t step = std::max<uint32_t>(1, h / 64);
+    for (uint32_t y = 0; y < h; y += step) {
+        if (!is_bar(*(const uint32_t *)(src + (size_t)y * stride + (size_t)x * 4), ref)) {
+            return false;
+        }
+    }
+    return is_bar(*(const uint32_t *)(src + (size_t)(h - 1) * stride + (size_t)x * 4), ref);
+}
+
+static bool row_is_bar(const uint8_t *src, size_t stride, uint32_t w, uint32_t y, uint32_t ref) {
     const uint32_t step = std::max<uint32_t>(1, w / 64);
     const uint32_t *row = (const uint32_t *)(src + (size_t)y * stride);
     for (uint32_t x = 0; x < w; x += step) {
-        if (!is_black(row[x])) {
+        if (!is_bar(row[x], ref)) {
             return false;
         }
     }
-    return is_black(row[w - 1]);
+    return is_bar(row[w - 1], ref);
 }
 
-// The picture inside flat black bars on both sides (or both top and bottom),
+// The picture inside flat dark bars on both sides (or both top and bottom),
 // or the whole frame when there aren't any such bars.
 static Content detect_content(const uint8_t *src, size_t stride, uint32_t w, uint32_t h) {
     Content whole = {0, 0, w, h};
     if (w < 64 || h < 64) {
         return whole;
     }
+    // Each bar is the colour of the frame's edge pixel there.
+    const uint32_t left_ref = *(const uint32_t *)(src + (size_t)(h / 2) * stride);
+    const uint32_t right_ref = *(const uint32_t *)(src + (size_t)(h / 2) * stride + (size_t)(w - 1) * 4);
+    const uint32_t top_ref = *(const uint32_t *)(src + (size_t)(w / 2) * 4);
+    const uint32_t bottom_ref = *(const uint32_t *)(src + (size_t)(h - 1) * stride + (size_t)(w / 2) * 4);
     uint32_t left = 0, right = 0, top = 0, bottom = 0;
-    while (left < w / 2 && column_black(src, stride, w, h, left)) left++;
-    while (right < w / 2 && column_black(src, stride, w, h, w - 1 - right)) right++;
-    while (top < h / 2 && row_black(src, stride, w, top)) top++;
-    while (bottom < h / 2 && row_black(src, stride, w, h - 1 - bottom)) bottom++;
+    while (left < w / 2 && column_is_bar(src, stride, h, left, left_ref)) left++;
+    while (right < w / 2 && column_is_bar(src, stride, h, w - 1 - right, right_ref)) right++;
+    while (top < h / 2 && row_is_bar(src, stride, w, top, top_ref)) top++;
+    while (bottom < h / 2 && row_is_bar(src, stride, w, h - 1 - bottom, bottom_ref)) bottom++;
 
     // A bar this thin is a dark edge of the scene, not a letterbox.
     const uint32_t min_x = w / 25, min_y = h / 25;
