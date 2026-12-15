@@ -32,10 +32,12 @@ enum {
     NL_VCAM_STALLED = 6,    // the extension stopped taking frames; reconnecting
 };
 
-// Keep in step with kSinkWidth/kSinkHeight and the UUIDs in
-// desktop/vcam/macos/NectarLinkCamera/CameraProvider.swift.
-static const int32_t kSinkWidth = 1920;
-static const int32_t kSinkHeight = 1080;
+// Keep in step with kSinkLongEdge/kSinkShortEdge and the UUIDs in
+// desktop/vcam/macos/NectarLinkCamera/CameraProvider.swift. A landscape picture
+// goes out as 1920x1080 and a portrait one as 1080x1920, so the camera can
+// show either full-frame.
+static const int32_t kSinkLongEdge = 1920;
+static const int32_t kSinkShortEdge = 1080;
 static const uint32_t kSlate = 0xFF121318; // #121318, the extension's idle slate
 static NSString *const kDeviceUID = @"8E6C3B74-5D4A-4B9E-9A12-7C8F1E2D3A40";
 static NSString *const kDeviceName = @"NectarLink Webcam";
@@ -46,8 +48,9 @@ static std::mutex g_mutex;
 static CMIODeviceID g_device = 0;
 static CMIOStreamID g_sink = 0;
 static CMSimpleQueueRef g_queue = NULL;
-static CVPixelBufferPoolRef g_pool = NULL;
-static CMVideoFormatDescriptionRef g_format = NULL;
+// Index 0: landscape, 1: portrait.
+static CVPixelBufferPoolRef g_pool[2] = {NULL, NULL};
+static CMVideoFormatDescriptionRef g_format[2] = {NULL, NULL};
 static bool g_started = false;
 static int g_last_error = NL_VCAM_OK;
 // The epoch, not min(): now - min() overflows. Uptime is always beyond the retry gap.
@@ -136,13 +139,15 @@ static void teardown_locked() {
         CFRelease(g_queue);
         g_queue = NULL;
     }
-    if (g_pool != NULL) {
-        CVPixelBufferPoolRelease(g_pool);
-        g_pool = NULL;
-    }
-    if (g_format != NULL) {
-        CFRelease(g_format);
-        g_format = NULL;
+    for (int i = 0; i < 2; i++) {
+        if (g_pool[i] != NULL) {
+            CVPixelBufferPoolRelease(g_pool[i]);
+            g_pool[i] = NULL;
+        }
+        if (g_format[i] != NULL) {
+            CFRelease(g_format[i]);
+            g_format[i] = NULL;
+        }
     }
     g_device = 0;
     g_sink = 0;
@@ -162,15 +167,17 @@ static int connect_locked() {
         g_queue = NULL;
         return NL_VCAM_QUEUE;
     }
-    NSDictionary *attrs = @{
-        (id)kCVPixelBufferPixelFormatTypeKey : @(kCVPixelFormatType_32BGRA),
-        (id)kCVPixelBufferWidthKey : @(kSinkWidth),
-        (id)kCVPixelBufferHeightKey : @(kSinkHeight),
-        (id)kCVPixelBufferIOSurfacePropertiesKey : @{},
-    };
-    if (CVPixelBufferPoolCreate(kCFAllocatorDefault, NULL, (__bridge CFDictionaryRef)attrs, &g_pool) !=
-        kCVReturnSuccess) {
-        return NL_VCAM_QUEUE;
+    for (int portrait = 0; portrait < 2; portrait++) {
+        NSDictionary *attrs = @{
+            (id)kCVPixelBufferPixelFormatTypeKey : @(kCVPixelFormatType_32BGRA),
+            (id)kCVPixelBufferWidthKey : @(portrait ? kSinkShortEdge : kSinkLongEdge),
+            (id)kCVPixelBufferHeightKey : @(portrait ? kSinkLongEdge : kSinkShortEdge),
+            (id)kCVPixelBufferIOSurfacePropertiesKey : @{},
+        };
+        if (CVPixelBufferPoolCreate(kCFAllocatorDefault, NULL, (__bridge CFDictionaryRef)attrs, &g_pool[portrait]) !=
+            kCVReturnSuccess) {
+            return NL_VCAM_QUEUE;
+        }
     }
     if (CMIODeviceStartStream(g_device, g_sink) != kCMIOHardwareNoError) {
         return NL_VCAM_START;
@@ -179,14 +186,14 @@ static int connect_locked() {
     return NL_VCAM_OK;
 }
 
-// Aspect-fits the BGRX frame into the sink's size, the bars in the idle slate.
+// Aspect-fits the BGRX frame into dst_w x dst_h, the bars in the idle slate.
 static void fit_frame(const uint8_t *src, uint32_t src_w, uint32_t src_h, bool mirror, uint8_t *dst,
-                      size_t dst_stride) {
-    const double scale = std::min((double)kSinkWidth / src_w, (double)kSinkHeight / src_h);
-    const int fit_w = std::max(1, std::min((int)kSinkWidth, (int)(src_w * scale)));
-    const int fit_h = std::max(1, std::min((int)kSinkHeight, (int)(src_h * scale)));
-    const int off_x = (kSinkWidth - fit_w) / 2;
-    const int off_y = (kSinkHeight - fit_h) / 2;
+                      size_t dst_stride, int dst_w, int dst_h) {
+    const double scale = std::min((double)dst_w / src_w, (double)dst_h / src_h);
+    const int fit_w = std::max(1, std::min(dst_w, (int)(src_w * scale)));
+    const int fit_h = std::max(1, std::min(dst_h, (int)(src_h * scale)));
+    const int off_x = (dst_w - fit_w) / 2;
+    const int off_y = (dst_h - fit_h) / 2;
 
     std::vector<uint32_t> xmap(fit_w);
     for (int dx = 0; dx < fit_w; dx++) {
@@ -194,10 +201,10 @@ static void fit_frame(const uint8_t *src, uint32_t src_w, uint32_t src_h, bool m
         xmap[dx] = mirror ? src_w - 1 - sx : sx;
     }
 
-    for (int y = 0; y < kSinkHeight; y++) {
+    for (int y = 0; y < dst_h; y++) {
         uint32_t *row = (uint32_t *)(dst + (size_t)y * dst_stride);
         if (y < off_y || y >= off_y + fit_h) {
-            for (int x = 0; x < kSinkWidth; x++) {
+            for (int x = 0; x < dst_w; x++) {
                 row[x] = kSlate;
             }
             continue;
@@ -210,7 +217,7 @@ static void fit_frame(const uint8_t *src, uint32_t src_w, uint32_t src_h, bool m
         for (int dx = 0; dx < fit_w; dx++) {
             row[off_x + dx] = src_row[xmap[dx]] | 0xFF000000u;
         }
-        for (int x = off_x + fit_w; x < kSinkWidth; x++) {
+        for (int x = off_x + fit_w; x < dst_w; x++) {
             row[x] = kSlate;
         }
     }
@@ -240,23 +247,26 @@ int nl_vcam_send(const uint8_t *bgrx, uint32_t width, uint32_t height, bool mirr
         }
     }
 
+    const int portrait = height > width ? 1 : 0;
+    const int out_w = portrait ? kSinkShortEdge : kSinkLongEdge;
+    const int out_h = portrait ? kSinkLongEdge : kSinkShortEdge;
     CVPixelBufferRef pixels = NULL;
-    if (CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, g_pool, &pixels) != kCVReturnSuccess) {
+    if (CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, g_pool[portrait], &pixels) != kCVReturnSuccess) {
         return NL_VCAM_OK; // out of buffers: drop this frame
     }
     CVPixelBufferLockBaseAddress(pixels, 0);
     fit_frame(bgrx, width, height, mirror, (uint8_t *)CVPixelBufferGetBaseAddress(pixels),
-              CVPixelBufferGetBytesPerRow(pixels));
+              CVPixelBufferGetBytesPerRow(pixels), out_w, out_h);
     CVPixelBufferUnlockBaseAddress(pixels, 0);
 
-    if (g_format == NULL &&
-        CMVideoFormatDescriptionCreateForImageBuffer(kCFAllocatorDefault, pixels, &g_format) != noErr) {
+    if (g_format[portrait] == NULL &&
+        CMVideoFormatDescriptionCreateForImageBuffer(kCFAllocatorDefault, pixels, &g_format[portrait]) != noErr) {
         CVPixelBufferRelease(pixels);
         return NL_VCAM_QUEUE;
     }
     CMSampleTimingInfo timing = {CMTimeMake(1, 30), CMClockGetTime(CMClockGetHostTimeClock()), kCMTimeInvalid};
     CMSampleBufferRef sample = NULL;
-    OSStatus made = CMSampleBufferCreateReadyWithImageBuffer(kCFAllocatorDefault, pixels, g_format, &timing, &sample);
+    OSStatus made = CMSampleBufferCreateReadyWithImageBuffer(kCFAllocatorDefault, pixels, g_format[portrait], &timing, &sample);
     CVPixelBufferRelease(pixels);
     if (made != noErr || sample == NULL) {
         return NL_VCAM_QUEUE;

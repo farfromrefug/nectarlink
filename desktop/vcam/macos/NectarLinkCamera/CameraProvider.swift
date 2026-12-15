@@ -15,10 +15,16 @@ private let kDeviceUUID = UUID(uuidString: "8E6C3B74-5D4A-4B9E-9A12-7C8F1E2D3A40
 private let kStreamUUID = UUID(uuidString: "8E6C3B74-5D4A-4B9E-9A12-7C8F1E2D3A41")!
 private let kSinkStreamUUID = UUID(uuidString: "8E6C3B74-5D4A-4B9E-9A12-7C8F1E2D3A42")!
 
-/// Size of the frames NectarLink pushes into the sink stream. Keep in step with
-/// `kSinkWidth` / `kSinkHeight` in `desktop/app/cpp/mac_vcam.mm`.
-private let kSinkWidth: Int32 = 1920
-private let kSinkHeight: Int32 = 1080
+/// Sizes of the frames NectarLink pushes into the sink stream: 1920x1080 for a
+/// landscape picture, 1080x1920 for a portrait one. Keep in step with
+/// `kSinkLongEdge` / `kSinkShortEdge` in `desktop/app/cpp/mac_vcam.mm`.
+private let kSinkLongEdge: Int32 = 1920
+private let kSinkShortEdge: Int32 = 1080
+
+/// Landscape sizes of the camera stream, then the same sizes as portrait. A
+/// portrait picture gets a portrait format, so it fills the frame instead of
+/// sitting between bars in a landscape one.
+private let kLandscapeSizes: [(Int32, Int32)] = [(1280, 720), (1920, 1080), (3840, 2160)]
 
 /// The newest frame the app pushed into the sink stream. The system extension
 /// runs as `_cmiodalassistants`, so it can't read a file the user's app writes:
@@ -54,7 +60,7 @@ final class LatestFrame {
 /// enqueues and hands the newest to the camera stream.
 final class NectarLinkSinkSource: NSObject, CMIOExtensionStreamSource {
     private(set) var stream: CMIOExtensionStream!
-    private let streamFormat: CMIOExtensionStreamFormat
+    private let streamFormats: [CMIOExtensionStreamFormat]
     private let frames: LatestFrame
     private let lock = NSLock()
     private var client: CMIOExtensionClient?
@@ -65,22 +71,26 @@ final class NectarLinkSinkSource: NSObject, CMIOExtensionStreamSource {
 
     init(localizedName: String, streamID: UUID, frames: LatestFrame) {
         self.frames = frames
-        var desc: CMFormatDescription?
-        CMVideoFormatDescriptionCreate(
-            allocator: kCFAllocatorDefault,
-            codecType: kCVPixelFormatType_32BGRA,
-            width: kSinkWidth,
-            height: kSinkHeight,
-            extensions: nil,
-            formatDescriptionOut: &desc
-        )
         let frameDuration = CMTime(value: 1, timescale: 30)
-        self.streamFormat = CMIOExtensionStreamFormat(
-            formatDescription: desc!,
-            maxFrameDuration: frameDuration,
-            minFrameDuration: frameDuration,
-            validFrameDurations: nil
-        )
+        self.streamFormats = [(kSinkLongEdge, kSinkShortEdge), (kSinkShortEdge, kSinkLongEdge)].compactMap { w, h in
+            var desc: CMFormatDescription?
+            CMVideoFormatDescriptionCreate(
+                allocator: kCFAllocatorDefault,
+                codecType: kCVPixelFormatType_32BGRA,
+                width: w,
+                height: h,
+                extensions: nil,
+                formatDescriptionOut: &desc
+            )
+            return desc.map {
+                CMIOExtensionStreamFormat(
+                    formatDescription: $0,
+                    maxFrameDuration: frameDuration,
+                    minFrameDuration: frameDuration,
+                    validFrameDurations: nil
+                )
+            }
+        }
         super.init()
         self.stream = CMIOExtensionStream(
             localizedName: localizedName,
@@ -92,7 +102,7 @@ final class NectarLinkSinkSource: NSObject, CMIOExtensionStreamSource {
     }
 
     var formats: [CMIOExtensionStreamFormat] {
-        [streamFormat]
+        streamFormats
     }
 
     var availableProperties: Set<CMIOExtensionProperty> {
@@ -205,7 +215,7 @@ final class NectarLinkStreamSource: NSObject, CMIOExtensionStreamSource {
     init(localizedName: String, streamID: UUID, device: CMIOExtensionDevice, frames: LatestFrame) {
         self.device = device
         self.frames = frames
-        let resolutions: [(Int32, Int32)] = [(1280, 720), (1920, 1080), (3840, 2160)]
+        let resolutions = kLandscapeSizes + kLandscapeSizes.map { ($0.1, $0.0) }
         var formats: [CMIOExtensionStreamFormat] = []
         for (w, h) in resolutions {
             var desc: CMFormatDescription?
@@ -322,7 +332,25 @@ final class NectarLinkStreamSource: NSObject, CMIOExtensionStreamSource {
         return (Int(dims.width), Int(dims.height))
     }
 
+    /// Moves to the same-size format of the other orientation when the picture
+    /// turned, so apps get a full-frame portrait (or landscape) camera. The
+    /// formats are the landscape sizes, then the portrait ones in the same order.
+    private func followOrientation(of frame: CVImageBuffer?) {
+        guard let frame else { return }
+        let count = kLandscapeSizes.count
+        let wantsPortrait = CVPixelBufferGetHeight(frame) > CVPixelBufferGetWidth(frame)
+        let isPortrait = activeFormatIndex >= count
+        guard wantsPortrait != isPortrait else { return }
+        activeFormatIndex = (activeFormatIndex + count) % (2 * count)
+        stream.notifyPropertiesChanged([
+            .streamActiveFormatIndex: CMIOExtensionPropertyState<AnyObject>(value: activeFormatIndex as NSNumber)
+        ])
+        log.notice("camera: format \(self.activeFormatIndex, privacy: .public) for a \(wantsPortrait ? "portrait" : "landscape", privacy: .public) picture")
+    }
+
     private func emitFrame() {
+        let latest = frames.current(maxAge: Self.staleAfter)
+        followOrientation(of: latest)
         let (targetW, targetH) = currentDimensions()
         guard let pool = ensurePool(width: targetW, height: targetH) else { return }
 
@@ -338,7 +366,7 @@ final class NectarLinkStreamSource: NSObject, CMIOExtensionStreamSource {
 
         if let baseAddress = CVPixelBufferGetBaseAddress(pb) {
             let dstBytesPerRow = CVPixelBufferGetBytesPerRow(pb)
-            if let frame = frames.current(maxAge: Self.staleAfter) {
+            if let frame = latest {
                 CVPixelBufferLockBaseAddress(frame, .readOnly)
                 if let srcBase = CVPixelBufferGetBaseAddress(frame) {
                     copyAspectFitBGRX(

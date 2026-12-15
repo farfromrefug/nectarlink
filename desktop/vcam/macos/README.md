@@ -11,6 +11,8 @@ It is what a phone's **Start webcam** feeds on a Mac.
   `CMIOExtensionStreamSource`. The device has two streams: the camera stream apps open, and a
   *sink* stream the NectarLink app writes `BGRA` (`kCVPixelFormatType_32BGRA`) frames to. The
   camera stream shows the newest sink frame, or an idle slate when none arrived for a second.
+  It lists landscape and portrait formats and switches to the portrait one while the picture is
+  portrait, so a portrait video fills the frame; the app sends 1920x1080 or 1080x1920 accordingly.
   `Info.plist.in` is a template (version, mach service name) that the build fills in.
 - **`desktop/app/cpp/mac_sysext.mm`**: asks `OSSystemExtensionManager` to activate (or remove) the
   extension, from NectarLink's own executable. It has to be the app's main executable: macOS only
