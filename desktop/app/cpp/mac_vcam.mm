@@ -186,9 +186,10 @@ static int connect_locked() {
     return NL_VCAM_OK;
 }
 
-// Aspect-fits the BGRX frame into dst_w x dst_h, the bars in the idle slate.
-static void fit_frame(const uint8_t *src, uint32_t src_w, uint32_t src_h, bool mirror, uint8_t *dst,
-                      size_t dst_stride, int dst_w, int dst_h) {
+// Aspect-fits the BGRX picture (src_w x src_h pixels of a frame whose rows are
+// src_stride bytes apart) into dst_w x dst_h, the bars in the idle slate.
+static void fit_frame(const uint8_t *src, size_t src_stride, uint32_t src_w, uint32_t src_h, bool mirror,
+                      uint8_t *dst, size_t dst_stride, int dst_w, int dst_h) {
     const double scale = std::min((double)dst_w / src_w, (double)dst_h / src_h);
     const int fit_w = std::max(1, std::min(dst_w, (int)(src_w * scale)));
     const int fit_h = std::max(1, std::min(dst_h, (int)(src_h * scale)));
@@ -213,7 +214,7 @@ static void fit_frame(const uint8_t *src, uint32_t src_w, uint32_t src_h, bool m
             row[x] = kSlate;
         }
         const uint32_t sy = std::min(src_h - 1, (uint32_t)(((uint64_t)(y - off_y) * src_h) / fit_h));
-        const uint32_t *src_row = (const uint32_t *)(src + (size_t)sy * src_w * 4);
+        const uint32_t *src_row = (const uint32_t *)(src + (size_t)sy * src_stride);
         for (int dx = 0; dx < fit_w; dx++) {
             row[off_x + dx] = src_row[xmap[dx]] | 0xFF000000u;
         }
@@ -221,6 +222,100 @@ static void fit_frame(const uint8_t *src, uint32_t src_w, uint32_t src_h, bool m
             row[x] = kSlate;
         }
     }
+}
+
+// The phone encodes a fixed landscape canvas and letterboxes a portrait
+// picture inside it, so the bars arrive as part of the video. They are flat
+// black; this finds the picture between them so the camera can show it alone.
+struct Content {
+    uint32_t x, y, w, h;
+    bool operator==(const Content &o) const { return x == o.x && y == o.y && w == o.w && h == o.h; }
+};
+
+static inline bool is_black(uint32_t px) {
+    return ((px & 0xFF) | ((px >> 8) & 0xFF) | ((px >> 16) & 0xFF)) <= 8;
+}
+
+static bool column_black(const uint8_t *src, size_t stride, uint32_t w, uint32_t h, uint32_t x) {
+    (void)w;
+    const uint32_t step = std::max<uint32_t>(1, h / 64);
+    for (uint32_t y = 0; y < h; y += step) {
+        if (!is_black(*(const uint32_t *)(src + (size_t)y * stride + (size_t)x * 4))) {
+            return false;
+        }
+    }
+    return is_black(*(const uint32_t *)(src + (size_t)(h - 1) * stride + (size_t)x * 4));
+}
+
+static bool row_black(const uint8_t *src, size_t stride, uint32_t w, uint32_t y) {
+    const uint32_t step = std::max<uint32_t>(1, w / 64);
+    const uint32_t *row = (const uint32_t *)(src + (size_t)y * stride);
+    for (uint32_t x = 0; x < w; x += step) {
+        if (!is_black(row[x])) {
+            return false;
+        }
+    }
+    return is_black(row[w - 1]);
+}
+
+// The picture inside flat black bars on both sides (or both top and bottom),
+// or the whole frame when there aren't any such bars.
+static Content detect_content(const uint8_t *src, size_t stride, uint32_t w, uint32_t h) {
+    Content whole = {0, 0, w, h};
+    if (w < 64 || h < 64) {
+        return whole;
+    }
+    uint32_t left = 0, right = 0, top = 0, bottom = 0;
+    while (left < w / 2 && column_black(src, stride, w, h, left)) left++;
+    while (right < w / 2 && column_black(src, stride, w, h, w - 1 - right)) right++;
+    while (top < h / 2 && row_black(src, stride, w, top)) top++;
+    while (bottom < h / 2 && row_black(src, stride, w, h - 1 - bottom)) bottom++;
+
+    // A bar this thin is a dark edge of the scene, not a letterbox.
+    const uint32_t min_x = w / 25, min_y = h / 25;
+    Content c = whole;
+    // Skip the few pixels next to the bars where the encoder smears.
+    const uint32_t inset = 4;
+    if (left >= min_x && right >= min_x) {
+        c.x = left + inset;
+        c.w = w - left - right - 2 * inset;
+    }
+    if (top >= min_y && bottom >= min_y) {
+        c.y = top + inset;
+        c.h = h - top - bottom - 2 * inset;
+    }
+    if (c.w < w / 4 || c.h < h / 4 || c.w > w || c.h > h) {
+        return whole;
+    }
+    return c;
+}
+
+static Content g_content = {0, 0, 0, 0};
+static Content g_candidate = {0, 0, 0, 0};
+static uint32_t g_candidate_frames = 0;
+static uint32_t g_content_for_w = 0, g_content_for_h = 0;
+
+// The picture to show: the detected one once it has held for half a second, so
+// a dark moment in the scene doesn't flicker the crop.
+static Content stable_content(const uint8_t *src, size_t stride, uint32_t w, uint32_t h) {
+    if (g_content_for_w != w || g_content_for_h != h) {
+        g_content_for_w = w;
+        g_content_for_h = h;
+        g_content = {0, 0, w, h};
+        g_candidate = g_content;
+        g_candidate_frames = 0;
+    }
+    const Content seen = detect_content(src, stride, w, h);
+    if (seen == g_candidate) {
+        if (g_candidate_frames < 1000000) g_candidate_frames++;
+    } else {
+        g_candidate = seen;
+        g_candidate_frames = 1;
+    }
+    if (g_candidate_frames >= 15) {
+        g_content = g_candidate;
+    }
+    return g_content;
 }
 
 extern "C" {
@@ -247,16 +342,30 @@ int nl_vcam_send(const uint8_t *bgrx, uint32_t width, uint32_t height, bool mirr
         }
     }
 
-    const int portrait = height > width ? 1 : 0;
+    const size_t src_stride = (size_t)width * 4;
+    Content content = stable_content(bgrx, src_stride, width, height);
+    const int portrait = content.h > content.w ? 1 : 0;
     const int out_w = portrait ? kSinkShortEdge : kSinkLongEdge;
     const int out_h = portrait ? kSinkLongEdge : kSinkShortEdge;
+    // A picture a few percent off the output's shape (the crop's inset, a
+    // 9:19 phone) is trimmed to it instead of leaving slivers of bars.
+    const double target = (double)out_w / out_h, shape = (double)content.w / content.h;
+    if (shape < target && target / shape <= 1.03) {
+        const uint32_t h = (uint32_t)(content.w / target);
+        content.y += (content.h - h) / 2;
+        content.h = h;
+    } else if (shape > target && shape / target <= 1.03) {
+        const uint32_t w = (uint32_t)(content.h * target);
+        content.x += (content.w - w) / 2;
+        content.w = w;
+    }
     CVPixelBufferRef pixels = NULL;
     if (CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, g_pool[portrait], &pixels) != kCVReturnSuccess) {
         return NL_VCAM_OK; // out of buffers: drop this frame
     }
     CVPixelBufferLockBaseAddress(pixels, 0);
-    fit_frame(bgrx, width, height, mirror, (uint8_t *)CVPixelBufferGetBaseAddress(pixels),
-              CVPixelBufferGetBytesPerRow(pixels), out_w, out_h);
+    fit_frame(bgrx + (size_t)content.y * src_stride + (size_t)content.x * 4, src_stride, content.w, content.h, mirror,
+              (uint8_t *)CVPixelBufferGetBaseAddress(pixels), CVPixelBufferGetBytesPerRow(pixels), out_w, out_h);
     CVPixelBufferUnlockBaseAddress(pixels, 0);
 
     if (g_format[portrait] == NULL &&
