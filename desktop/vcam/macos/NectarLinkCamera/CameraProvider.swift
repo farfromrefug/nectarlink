@@ -10,6 +10,164 @@ import Foundation
 
 private let kDeviceUUID = UUID(uuidString: "8E6C3B74-5D4A-4B9E-9A12-7C8F1E2D3A40")!
 private let kStreamUUID = UUID(uuidString: "8E6C3B74-5D4A-4B9E-9A12-7C8F1E2D3A41")!
+private let kSinkStreamUUID = UUID(uuidString: "8E6C3B74-5D4A-4B9E-9A12-7C8F1E2D3A42")!
+
+/// Size of the frames NectarLink pushes into the sink stream. Keep in step with
+/// `kSinkWidth` / `kSinkHeight` in `desktop/app/cpp/mac_vcam.mm`.
+private let kSinkWidth: Int32 = 1920
+private let kSinkHeight: Int32 = 1080
+
+/// The newest frame the app pushed into the sink stream. The system extension
+/// runs as `_cmiodalassistants`, so it can't read a file the user's app writes:
+/// the app sends frames through CoreMediaIO instead.
+final class LatestFrame {
+    private let lock = NSLock()
+    private var buffer: CVImageBuffer?
+    private var receivedAt = Date.distantPast
+
+    func store(_ image: CVImageBuffer) {
+        lock.lock()
+        buffer = image
+        receivedAt = Date()
+        lock.unlock()
+    }
+
+    func clear() {
+        lock.lock()
+        buffer = nil
+        lock.unlock()
+    }
+
+    /// The newest frame, unless it arrived longer than `maxAge` seconds ago.
+    func current(maxAge: TimeInterval) -> CVImageBuffer? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let buffer, Date().timeIntervalSince(receivedAt) <= maxAge else { return nil }
+        return buffer
+    }
+}
+
+/// The stream NectarLink's app writes to: it consumes the sample buffers the app
+/// enqueues and hands the newest to the camera stream.
+final class NectarLinkSinkSource: NSObject, CMIOExtensionStreamSource {
+    private(set) var stream: CMIOExtensionStream!
+    private let streamFormat: CMIOExtensionStreamFormat
+    private let frames: LatestFrame
+    private let lock = NSLock()
+    private var client: CMIOExtensionClient?
+    private var consuming = false
+    private let queue = DispatchQueue(label: "com.nectarlink.desktop.camera-extension.sink", qos: .userInteractive)
+
+    init(localizedName: String, streamID: UUID, frames: LatestFrame) {
+        self.frames = frames
+        var desc: CMFormatDescription?
+        CMVideoFormatDescriptionCreate(
+            allocator: kCFAllocatorDefault,
+            codecType: kCVPixelFormatType_32BGRA,
+            width: kSinkWidth,
+            height: kSinkHeight,
+            extensions: nil,
+            formatDescriptionOut: &desc
+        )
+        let frameDuration = CMTime(value: 1, timescale: 30)
+        self.streamFormat = CMIOExtensionStreamFormat(
+            formatDescription: desc!,
+            maxFrameDuration: frameDuration,
+            minFrameDuration: frameDuration,
+            validFrameDurations: nil
+        )
+        super.init()
+        self.stream = CMIOExtensionStream(
+            localizedName: localizedName,
+            streamID: streamID,
+            direction: .sink,
+            clockType: .hostTime,
+            source: self
+        )
+    }
+
+    var formats: [CMIOExtensionStreamFormat] {
+        [streamFormat]
+    }
+
+    var availableProperties: Set<CMIOExtensionProperty> {
+        [
+            .streamActiveFormatIndex,
+            .streamSinkBufferQueueSize,
+            .streamSinkBuffersRequiredForStartup,
+            .streamSinkBufferUnderrunCount,
+            .streamSinkEndOfData,
+        ]
+    }
+
+    func streamProperties(forProperties properties: Set<CMIOExtensionProperty>) throws -> CMIOExtensionStreamProperties {
+        let props = CMIOExtensionStreamProperties(dictionary: [:])
+        if properties.contains(.streamActiveFormatIndex) {
+            props.activeFormatIndex = 0
+        }
+        if properties.contains(.streamSinkBufferQueueSize) {
+            props.sinkBufferQueueSize = 3
+        }
+        if properties.contains(.streamSinkBuffersRequiredForStartup) {
+            props.sinkBuffersRequiredForStartup = 1
+        }
+        if properties.contains(.streamSinkBufferUnderrunCount) {
+            props.sinkBufferUnderrunCount = 0
+        }
+        if properties.contains(.streamSinkEndOfData) {
+            props.sinkEndOfData = 0
+        }
+        return props
+    }
+
+    func setStreamProperties(_ streamProperties: CMIOExtensionStreamProperties) throws {}
+
+    func authorizedToStartStream(for client: CMIOExtensionClient) -> Bool {
+        lock.lock()
+        self.client = client
+        lock.unlock()
+        return true
+    }
+
+    func startStream() throws {
+        lock.lock()
+        let client = self.client
+        let alreadyConsuming = consuming
+        consuming = client != nil
+        lock.unlock()
+        guard let client, !alreadyConsuming else { return }
+        consume(from: client)
+    }
+
+    func stopStream() throws {
+        lock.lock()
+        consuming = false
+        lock.unlock()
+        frames.clear()
+    }
+
+    private var isConsuming: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return consuming
+    }
+
+    private func consume(from client: CMIOExtensionClient) {
+        guard isConsuming else { return }
+        stream.consumeSampleBuffer(from: client) { [weak self] sampleBuffer, _, _, _, _ in
+            guard let self, self.isConsuming else { return }
+            if let sampleBuffer, let image = CMSampleBufferGetImageBuffer(sampleBuffer) {
+                self.frames.store(image)
+                self.consume(from: client)
+            } else {
+                // Nothing queued yet; don't spin while the app catches up.
+                self.queue.asyncAfter(deadline: .now() + .milliseconds(10)) { [weak self] in
+                    self?.consume(from: client)
+                }
+            }
+        }
+    }
+}
 
 final class NectarLinkStreamSource: NSObject, CMIOExtensionStreamSource {
     private(set) var stream: CMIOExtensionStream!
@@ -19,13 +177,16 @@ final class NectarLinkStreamSource: NSObject, CMIOExtensionStreamSource {
     private var streamingClients = Set<CMIOExtensionClient>()
     private var timer: DispatchSourceTimer?
     private let queue = DispatchQueue(label: "com.nectarlink.desktop.camera-extension.stream", qos: .userInteractive)
-    private let reader = SharedFrameReader()
+    private let frames: LatestFrame
+    /// A frame older than this is the phone gone quiet: show the idle slate again.
+    private static let staleAfter: TimeInterval = 1.0
     private var pixelBufferPool: CVPixelBufferPool?
     private var poolWidth = 0
     private var poolHeight = 0
 
-    init(localizedName: String, streamID: UUID, device: CMIOExtensionDevice) {
+    init(localizedName: String, streamID: UUID, device: CMIOExtensionDevice, frames: LatestFrame) {
         self.device = device
+        self.frames = frames
         let resolutions: [(Int32, Int32)] = [(1280, 720), (1920, 1080), (3840, 2160)]
         var formats: [CMIOExtensionStreamFormat] = []
         for (w, h) in resolutions {
@@ -159,16 +320,23 @@ final class NectarLinkStreamSource: NSObject, CMIOExtensionStreamSource {
 
         if let baseAddress = CVPixelBufferGetBaseAddress(pb) {
             let dstBytesPerRow = CVPixelBufferGetBytesPerRow(pb)
-            if let frame = reader.readFrame() {
-                copyAspectFitBGRX(
-                    srcData: frame.data,
-                    srcW: frame.width,
-                    srcH: frame.height,
-                    dst: baseAddress,
-                    dstW: targetW,
-                    dstH: targetH,
-                    dstBytesPerRow: dstBytesPerRow
-                )
+            if let frame = frames.current(maxAge: Self.staleAfter) {
+                CVPixelBufferLockBaseAddress(frame, .readOnly)
+                if let srcBase = CVPixelBufferGetBaseAddress(frame) {
+                    copyAspectFitBGRX(
+                        src: srcBase,
+                        srcW: CVPixelBufferGetWidth(frame),
+                        srcH: CVPixelBufferGetHeight(frame),
+                        srcBytesPerRow: CVPixelBufferGetBytesPerRow(frame),
+                        dst: baseAddress,
+                        dstW: targetW,
+                        dstH: targetH,
+                        dstBytesPerRow: dstBytesPerRow
+                    )
+                } else {
+                    fillIdleSlate(dst: baseAddress, width: targetW, height: targetH, bytesPerRow: dstBytesPerRow)
+                }
+                CVPixelBufferUnlockBaseAddress(frame, .readOnly)
             } else {
                 fillIdleSlate(dst: baseAddress, width: targetW, height: targetH, bytesPerRow: dstBytesPerRow)
             }
@@ -218,40 +386,36 @@ final class NectarLinkStreamSource: NSObject, CMIOExtensionStreamSource {
     }
 
     private func copyAspectFitBGRX(
-        srcData: Data,
+        src: UnsafeRawPointer,
         srcW: Int,
         srcH: Int,
+        srcBytesPerRow: Int,
         dst: UnsafeMutableRawPointer,
         dstW: Int,
         dstH: Int,
         dstBytesPerRow: Int
     ) {
-        srcData.withUnsafeBytes { raw in
-            guard let srcBase = raw.baseAddress else { return }
-            if srcW == dstW && srcH == dstH {
-                let srcStride = srcW * 4
-                for y in 0..<dstH {
-                    memcpy(dst.advanced(by: y * dstBytesPerRow), srcBase.advanced(by: y * srcStride), srcStride)
-                }
-                return
+        if srcW == dstW && srcH == dstH {
+            for y in 0..<dstH {
+                memcpy(dst.advanced(by: y * dstBytesPerRow), src.advanced(by: y * srcBytesPerRow), dstW * 4)
             }
+            return
+        }
 
-            fillIdleSlate(dst: dst, width: dstW, height: dstH, bytesPerRow: dstBytesPerRow)
-            let scale = min(Double(dstW) / Double(srcW), Double(dstH) / Double(srcH))
-            let fitW = max(1, Int(Double(srcW) * scale))
-            let fitH = max(1, Int(Double(srcH) * scale))
-            let offX = (dstW - fitW) / 2
-            let offY = (dstH - fitH) / 2
-            let srcStride = srcW * 4
+        fillIdleSlate(dst: dst, width: dstW, height: dstH, bytesPerRow: dstBytesPerRow)
+        let scale = min(Double(dstW) / Double(srcW), Double(dstH) / Double(srcH))
+        let fitW = max(1, Int(Double(srcW) * scale))
+        let fitH = max(1, Int(Double(srcH) * scale))
+        let offX = (dstW - fitW) / 2
+        let offY = (dstH - fitH) / 2
 
-            for dy in 0..<fitH {
-                let sy = min(srcH - 1, (dy * srcH) / fitH)
-                let srcRow = srcBase.advanced(by: sy * srcStride).assumingMemoryBound(to: UInt32.self)
-                let dstRow = dst.advanced(by: (offY + dy) * dstBytesPerRow).assumingMemoryBound(to: UInt32.self)
-                for dx in 0..<fitW {
-                    let sx = min(srcW - 1, (dx * srcW) / fitW)
-                    dstRow[offX + dx] = srcRow[sx] | 0xFF00_0000
-                }
+        for dy in 0..<fitH {
+            let sy = min(srcH - 1, (dy * srcH) / fitH)
+            let srcRow = src.advanced(by: sy * srcBytesPerRow).assumingMemoryBound(to: UInt32.self)
+            let dstRow = dst.advanced(by: (offY + dy) * dstBytesPerRow).assumingMemoryBound(to: UInt32.self)
+            for dx in 0..<fitW {
+                let sx = min(srcW - 1, (dx * srcW) / fitW)
+                dstRow[offX + dx] = srcRow[sx] | 0xFF00_0000
             }
         }
     }
@@ -260,6 +424,8 @@ final class NectarLinkStreamSource: NSObject, CMIOExtensionStreamSource {
 final class NectarLinkDeviceSource: NSObject, CMIOExtensionDeviceSource {
     private(set) var device: CMIOExtensionDevice!
     private var streamSource: NectarLinkStreamSource!
+    private var sinkSource: NectarLinkSinkSource!
+    private let frames = LatestFrame()
 
     init(localizedName: String) {
         super.init()
@@ -272,10 +438,17 @@ final class NectarLinkDeviceSource: NSObject, CMIOExtensionDeviceSource {
         self.streamSource = NectarLinkStreamSource(
             localizedName: "NectarLink Video",
             streamID: kStreamUUID,
-            device: self.device
+            device: self.device,
+            frames: frames
+        )
+        self.sinkSource = NectarLinkSinkSource(
+            localizedName: "NectarLink Video In",
+            streamID: kSinkStreamUUID,
+            frames: frames
         )
         do {
             try self.device.addStream(self.streamSource.stream)
+            try self.device.addStream(self.sinkSource.stream)
         } catch {
             NSLog("NectarLinkCamera: failed to add stream: %@", String(describing: error))
         }
