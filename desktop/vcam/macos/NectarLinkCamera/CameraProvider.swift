@@ -7,6 +7,9 @@ import CoreMedia
 import CoreMediaIO
 import CoreVideo
 import Foundation
+import os
+
+private let log = Logger(subsystem: "app.nectarlink.desktop.camera-extension", category: "vcam")
 
 private let kDeviceUUID = UUID(uuidString: "8E6C3B74-5D4A-4B9E-9A12-7C8F1E2D3A40")!
 private let kStreamUUID = UUID(uuidString: "8E6C3B74-5D4A-4B9E-9A12-7C8F1E2D3A41")!
@@ -56,6 +59,8 @@ final class NectarLinkSinkSource: NSObject, CMIOExtensionStreamSource {
     private let lock = NSLock()
     private var client: CMIOExtensionClient?
     private var consuming = false
+    private var received = 0
+    private var loggedError = false
     private let queue = DispatchQueue(label: "com.nectarlink.desktop.camera-extension.sink", qos: .userInteractive)
 
     init(localizedName: String, streamID: UUID, frames: LatestFrame) {
@@ -126,6 +131,7 @@ final class NectarLinkSinkSource: NSObject, CMIOExtensionStreamSource {
         lock.lock()
         self.client = client
         lock.unlock()
+        log.notice("sink: client authorized")
         return true
     }
 
@@ -135,7 +141,10 @@ final class NectarLinkSinkSource: NSObject, CMIOExtensionStreamSource {
         let alreadyConsuming = consuming
         consuming = client != nil
         lock.unlock()
+        log.notice("sink: startStream client=\(client != nil, privacy: .public) alreadyConsuming=\(alreadyConsuming, privacy: .public)")
         guard let client, !alreadyConsuming else { return }
+        received = 0
+        loggedError = false
         consume(from: client)
     }
 
@@ -144,6 +153,7 @@ final class NectarLinkSinkSource: NSObject, CMIOExtensionStreamSource {
         consuming = false
         lock.unlock()
         frames.clear()
+        log.notice("sink: stopStream after \(self.received, privacy: .public) frames")
     }
 
     private var isConsuming: Bool {
@@ -154,12 +164,20 @@ final class NectarLinkSinkSource: NSObject, CMIOExtensionStreamSource {
 
     private func consume(from client: CMIOExtensionClient) {
         guard isConsuming else { return }
-        stream.consumeSampleBuffer(from: client) { [weak self] sampleBuffer, _, _, _, _ in
+        stream.consumeSampleBuffer(from: client) { [weak self] sampleBuffer, _, _, _, error in
             guard let self, self.isConsuming else { return }
             if let sampleBuffer, let image = CMSampleBufferGetImageBuffer(sampleBuffer) {
                 self.frames.store(image)
+                self.received += 1
+                if self.received == 1 || self.received % 300 == 0 {
+                    log.notice("sink: frame \(self.received, privacy: .public) \(CVPixelBufferGetWidth(image), privacy: .public)x\(CVPixelBufferGetHeight(image), privacy: .public)")
+                }
                 self.consume(from: client)
             } else {
+                if let error, !self.loggedError {
+                    self.loggedError = true
+                    log.error("sink: consume failed: \(String(describing: error), privacy: .public)")
+                }
                 // Nothing queued yet; don't spin while the app catches up.
                 self.queue.asyncAfter(deadline: .now() + .milliseconds(10)) { [weak self] in
                     self?.consume(from: client)

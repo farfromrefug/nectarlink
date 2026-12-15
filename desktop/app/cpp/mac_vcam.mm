@@ -99,7 +99,8 @@ static bool find_device(CMIODeviceID *device) {
     return false;
 }
 
-// The stream the extension reads from: an "input" stream of the device.
+// The stream the extension reads from. CoreMediaIO calls the stream a camera
+// captures from (the one apps open) direction 1; the sink is the one with 0.
 static bool find_sink(CMIODeviceID device, CMIOStreamID *sink) {
     std::vector<CMIOObjectID> streams;
     if (!get_ids(device, kCMIODevicePropertyStreams, streams)) {
@@ -112,7 +113,7 @@ static bool find_sink(CMIODeviceID device, CMIOStreamID *sink) {
         UInt32 used = 0;
         if (CMIOObjectGetPropertyData(stream, &address, 0, NULL, sizeof(direction), &used, &direction) ==
                 kCMIOHardwareNoError &&
-            direction == 1) {
+            direction == 0) {
             *sink = stream;
             return true;
         }
