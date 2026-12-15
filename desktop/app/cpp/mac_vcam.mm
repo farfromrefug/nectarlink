@@ -50,7 +50,8 @@ static CVPixelBufferPoolRef g_pool = NULL;
 static CMVideoFormatDescriptionRef g_format = NULL;
 static bool g_started = false;
 static int g_last_error = NL_VCAM_OK;
-static Clock::time_point g_last_attempt = Clock::time_point::min();
+// The epoch, not min(): now - min() overflows. Uptime is always beyond the retry gap.
+static Clock::time_point g_last_attempt{};
 static Clock::time_point g_full_since = Clock::time_point::min();
 
 static bool get_ids(CMIOObjectID object, CMIOObjectPropertySelector selector, std::vector<CMIOObjectID> &out) {
@@ -272,7 +273,7 @@ int nl_vcam_send(const uint8_t *bgrx, uint32_t width, uint32_t height, bool mirr
     } else if (now - g_full_since > std::chrono::seconds(3)) {
         // Nobody is taking frames: the extension was restarted or replaced.
         teardown_locked();
-        g_last_attempt = Clock::time_point::min();
+        g_last_attempt = Clock::time_point{};
         return NL_VCAM_STALLED;
     }
     return NL_VCAM_OK; // full for now: drop this frame
@@ -282,7 +283,7 @@ int nl_vcam_send(const uint8_t *bgrx, uint32_t width, uint32_t height, bool mirr
 void nl_vcam_stop() {
     std::lock_guard<std::mutex> lock(g_mutex);
     teardown_locked();
-    g_last_attempt = Clock::time_point::min();
+    g_last_attempt = Clock::time_point{};
 }
 
 } // extern "C"
