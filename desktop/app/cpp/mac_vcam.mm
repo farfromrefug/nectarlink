@@ -339,9 +339,12 @@ static Content stable_content(const uint8_t *src, size_t stride, uint32_t w, uin
 extern "C" {
 
 // Pushes one BGRX frame (width * height * 4 bytes, tightly packed) to the
-// camera extension, connecting to it first when needed. Returns an NL_VCAM_*
+// camera extension, connecting to it first when needed. The picture_* box is
+// where the phone put the picture between its letterbox bars (zero size when it
+// didn't say: the bars are then looked for in the frame). Returns an NL_VCAM_*
 // code; a failed connection is retried at most every two seconds.
-int nl_vcam_send(const uint8_t *bgrx, uint32_t width, uint32_t height, bool mirror) {
+int nl_vcam_send(const uint8_t *bgrx, uint32_t width, uint32_t height, bool mirror, uint32_t picture_x,
+                 uint32_t picture_y, uint32_t picture_width, uint32_t picture_height) {
     if (bgrx == NULL || width == 0 || height == 0) {
         return NL_VCAM_BAD_FRAME;
     }
@@ -361,7 +364,13 @@ int nl_vcam_send(const uint8_t *bgrx, uint32_t width, uint32_t height, bool mirr
     }
 
     const size_t src_stride = (size_t)width * 4;
-    Content content = stable_content(bgrx, src_stride, width, height);
+    Content content;
+    if (picture_width > 0 && picture_height > 0 && (uint64_t)picture_x + picture_width <= width &&
+        (uint64_t)picture_y + picture_height <= height) {
+        content = {picture_x, picture_y, picture_width, picture_height};
+    } else {
+        content = stable_content(bgrx, src_stride, width, height);
+    }
     const int portrait = content.h > content.w ? 1 : 0;
     const int out_w = portrait ? kSinkShortEdge : kSinkLongEdge;
     const int out_h = portrait ? kSinkLongEdge : kSinkShortEdge;

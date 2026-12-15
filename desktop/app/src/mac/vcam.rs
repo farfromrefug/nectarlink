@@ -13,6 +13,8 @@ use std::{
     thread,
 };
 
+use nectarlink_core::WebcamPicture;
+
 use crate::i18n::tr;
 
 /// The extension's bundle ID. macOS only installs a system extension whose ID
@@ -268,7 +270,16 @@ pub fn run_elevated(arg: &'static str, on_done: impl FnOnce(bool) + Send + 'stat
 // `cpp/mac_vcam.mm`: pushes frames into the camera extension's sink stream.
 #[allow(unsafe_code)]
 unsafe extern "C" {
-    fn nl_vcam_send(bgrx: *const u8, width: u32, height: u32, mirror: bool) -> c_int;
+    fn nl_vcam_send(
+        bgrx: *const u8,
+        width: u32,
+        height: u32,
+        mirror: bool,
+        picture_x: u32,
+        picture_y: u32,
+        picture_width: u32,
+        picture_height: u32,
+    ) -> c_int;
     fn nl_vcam_stop();
 }
 
@@ -298,8 +309,10 @@ impl VirtualCameraHandle {
         Ok(Self)
     }
 
-    /// Sends a live BGRX frame to the camera extension.
-    #[allow(unsafe_code)]
+    /// Sends a live BGRX frame to the camera extension. `picture` is where the
+    /// phone put the picture between its letterbox bars, when it said; without it
+    /// the bars are looked for in the frame.
+    #[allow(unsafe_code, clippy::too_many_arguments)]
     pub fn write_frame(
         &self,
         _phone_name: &str,
@@ -308,12 +321,14 @@ impl VirtualCameraHandle {
         _timestamp_us: u64,
         bgrx: &[u8],
         mirror: bool,
+        picture: Option<WebcamPicture>,
     ) {
         if bgrx.len() < (width as usize) * (height as usize) * 4 {
             return;
         }
         // SAFETY: `bgrx` holds `width * height` BGRX pixels, checked above.
-        let code = unsafe { nl_vcam_send(bgrx.as_ptr(), width, height, mirror) };
+        let p = picture.unwrap_or(WebcamPicture { x: 0, y: 0, width: 0, height: 0 });
+        let code = unsafe { nl_vcam_send(bgrx.as_ptr(), width, height, mirror, p.x, p.y, p.width, p.height) };
         let previous = LAST_SEND_CODE.swap(code, Ordering::Relaxed);
         if code != previous {
             if code == 0 {
