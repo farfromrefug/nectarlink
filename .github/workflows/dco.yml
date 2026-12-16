@@ -6,7 +6,7 @@ name: DCO
 # pull request's code: it only reads the commits' messages through the API.
 on:
   pull_request_target:
-    types: [opened, synchronize, reopened]
+    types: []
 
 permissions:
   contents: read
