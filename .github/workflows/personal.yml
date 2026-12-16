@@ -117,7 +117,9 @@ jobs:
           security create-keychain -p "$password" "$keychain"
           security set-keychain-settings -lut 21600 "$keychain"
           security unlock-keychain -p "$password" "$keychain"
-          security import "$RUNNER_TEMP/certificate.p12" -P "$APPLE_DEV_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$keychain" || true
+          # No `-t cert`: that imports the certificates alone and leaves the
+          # private key in the .p12, so there's no identity to sign with.
+          security import "$RUNNER_TEMP/certificate.p12" -P "$APPLE_DEV_CERT_PASSWORD" -A -f pkcs12 -k "$keychain" || true
           # The intermediate that issued Apple Development certificates: without
           # it in the keychain the identity isn't valid (the runner has no copy).
           curl -fsSL https://www.apple.com/certificateauthority/AppleWWDRCAG3.cer -o "$RUNNER_TEMP/wwdr.cer"
