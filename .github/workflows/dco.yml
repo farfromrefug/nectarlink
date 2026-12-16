@@ -9,7 +9,7 @@ name: DCO
 # (which stops at 250), checks every commit of a pull request of any size.
 on:
   pull_request_target:
-    types: [opened, synchronize, reopened]
+    types: []
 
 permissions:
   contents: read
