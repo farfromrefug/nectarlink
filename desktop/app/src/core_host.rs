@@ -302,7 +302,8 @@ pub fn compute_capabilities(
         }
     }
     #[cfg(any(windows, target_os = "linux"))]
-    let mut pc_mirror_enabled = crate::pc_mirror::is_active();
+    // A phone viewing only the webcam doesn't make the screen on offer.
+    let mut pc_mirror_enabled = crate::pc_mirror::is_active() && !crate::pc_mirror::is_camera_active();
     #[cfg(any(windows, target_os = "linux"))]
     let mut remote_input_enabled = false;
     #[cfg(any(windows, target_os = "linux"))]
@@ -338,6 +339,12 @@ pub fn compute_capabilities(
         if crate::pc_mirror::wayland_session() {
             caps.push(nectarlink_core::MIRROR_DISPLAYS.into());
         }
+    }
+    // A phone may view this PC's webcam. Offered whether or not a phone may
+    // yet: it asks, and this PC asks its user (`pc_camera`).
+    #[cfg(any(windows, target_os = "linux"))]
+    if crate::pc_mirror::is_camera_available() {
+        caps.push(nectarlink_core::MIRROR_CAMERA.into());
     }
     #[cfg(windows)]
     let input_available = true;

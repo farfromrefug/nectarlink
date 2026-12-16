@@ -352,6 +352,11 @@ pub(crate) struct Shared {
     pub(crate) outgoing_mirror_sessions: Mutex<std::collections::HashSet<(DeviceId, u32)>>,
     /// Peers granted one-time reverse-mirror consent for the current session.
     pub(crate) pc_mirror_sessions: Mutex<std::collections::HashSet<DeviceId>>,
+    /// Phones allowed to view this PC's webcam for this connection only.
+    pub(crate) pc_camera_sessions: Mutex<std::collections::HashSet<DeviceId>>,
+    /// Phones whose view of this PC (session 0) is its webcam, not its screen,
+    /// so stopping or revoking one leaves the other alone.
+    pub(crate) pc_camera_views: Mutex<std::collections::HashSet<DeviceId>>,
     /// Play on phone offers this PC made, by phone: the player and when.
     pub(crate) watch_offers: Mutex<HashMap<DeviceId, crate::media::WatchOffer>>,
     /// Stop signals for phone webcam streams arriving here, by phone.
@@ -441,6 +446,10 @@ pub(crate) struct Shared {
     pub(crate) runtime: tokio::runtime::Handle,
     /// One Away mode change at a time.
     away_switch: tokio::sync::Mutex<()>,
+    /// Tests only (`test-support`): lets a test unpin a connection that started
+    /// pinned to its initial path.
+    #[cfg(feature = "test-support")]
+    pin_first_path: Option<Arc<std::sync::atomic::AtomicBool>>,
 }
 
 /// How long a receiver's resume that overtook its pause still counts: the
@@ -1278,12 +1287,6 @@ impl Shared {
         lock(&self.usb_bridge_ports).insert(port, peer);
     }
 
-    pub(crate) fn unregister_usb_bridge_port(&self, port: u16) {
-        lock(&self.usb_bridge_ports).remove(&port);
-        lock(&self.usb_pending).remove(&port);
-        lock(&self.usb_adb_ports).remove(&port);
-    }
-
     pub(crate) fn cancel_pending_usb_port(&self, port: u16) {
         if let Some(pending) = lock(&self.usb_pending).remove(&port) {
             pending.cancel.cancel();
@@ -1566,11 +1569,35 @@ impl Shared {
 
     pub(crate) async fn on_usb_tunnel_disconnected(&self, peer: DeviceId, bridge_addr: SocketAddr) {
         let bridge_port = bridge_addr.port();
+        // Keep `bridge_port` in `usb_bridge_ports` and `bt_bridge_ports` across
+        // `network_change().await` (and until any dead-tunnel session is closed),
+        // so path watchers classify the bridge address as USB or Bluetooth rather
+        // than LAN while it is still selected. The guard cleans up on early
+        // returns too.
+        struct ForgetBridgePort<'a> {
+            shared: &'a Shared,
+            peer: DeviceId,
+            port: u16,
+        }
+        impl Drop for ForgetBridgePort<'_> {
+            fn drop(&mut self) {
+                let mut bridges = lock(&self.shared.usb_bridge_ports);
+                if bridges.get(&self.port) == Some(&self.peer) {
+                    bridges.remove(&self.port);
+                    lock(&self.shared.bt_bridge_ports).remove(&self.port);
+                    // A check that finished while the port was still listed may
+                    // have marked it as adb's again.
+                    lock(&self.shared.usb_adb_ports).remove(&self.port);
+                }
+            }
+        }
+        let forget_port = ForgetBridgePort { shared: self, peer, port: bridge_port };
+
         // Asked before the tunnel is forgotten below: afterwards nothing says the
         // session ran over it, and a session still on the dead tunnel read as the LAN.
         let on_tunnel = self.session(&peer).filter(|s| s.uses_usb_bridge_port(bridge_port));
         lock(&self.usb_pending).remove(&bridge_port);
-        lock(&self.bt_bridge_ports).remove(&bridge_port);
+        lock(&self.usb_adb_ports).remove(&bridge_port);
         let removed = {
             let mut peers = lock(&self.usb_peers);
             if peers.get(&peer).is_some_and(|(addr, _)| *addr == bridge_addr) {
@@ -1603,13 +1630,20 @@ impl Shared {
             self.remember_addrs(&peer, &record.last_addrs);
         }
         self.endpoint.network_change().await;
-        if let Some(session) = self.session(&peer) {
+        let survived = if let Some(session) = self.session(&peer) {
             let rode_tunnel = on_tunnel.is_some_and(|s| Arc::ptr_eq(&s, &session));
             if rode_tunnel && !session.selected_path_avoids(bridge_addr) {
                 session.close(CLOSE_NORMAL, b"tunnel disconnected");
+                None
             } else {
-                self.publish_online(&session);
+                Some(session)
             }
+        } else {
+            None
+        };
+        drop(forget_port);
+        if let Some(session) = survived {
+            self.publish_online(&session);
         }
         self.wake_supervisor(&peer);
         self.refresh_capabilities(&peer);
@@ -1944,6 +1978,8 @@ impl Shared {
         // The session was removed above, so `on_session_end` won't clear these:
         // a one-time "show my screen" must not outlive the pairing.
         lock(&self.pc_mirror_sessions).remove(peer);
+        lock(&self.pc_camera_sessions).remove(peer);
+        lock(&self.pc_camera_views).remove(peer);
         lock(&self.watch_offers).remove(peer);
         self.stop_mic(peer);
         self.stop_showing_all(peer);
@@ -2154,6 +2190,8 @@ impl Shared {
             sessions.remove(&ended.peer);
             self.clear_remote_ring(ended.peer, None);
             lock(&self.pc_mirror_sessions).remove(&ended.peer);
+            lock(&self.pc_camera_sessions).remove(&ended.peer);
+            lock(&self.pc_camera_views).remove(&ended.peer);
             lock(&self.watch_offers).remove(&ended.peer);
             lock(&self.pens).remove_peer(&ended.peer);
             lock(&self.storage).remove_peer(&ended.peer);
@@ -2855,6 +2893,9 @@ impl Node {
         }
         let localsend =
             crate::localsend::LocalSendState::open(&config.data_dir, protector, config.localsend_port)?;
+        #[cfg(feature = "test-support")]
+        let localsend =
+            if config.localsend_ephemeral_port { localsend.with_ephemeral_port() } else { localsend };
 
         // A stable port lets paired devices reconnect to the addresses they
         // remember even where local discovery is blocked (guest Wi-Fi, some
@@ -2863,21 +2904,51 @@ impl Node {
         let saved = if config.port == 0 { Ports::load(&config.data_dir) } else { None };
         let wanted =
             if config.port != 0 { Some(Ports { v4: config.port, v6: Some(config.port) }) } else { saved };
+        #[cfg(feature = "test-support")]
+        let pin_first_path =
+            config.pin_first_path.then(|| Arc::new(std::sync::atomic::AtomicBool::new(true)));
         // Right after a restart the previous process may still be letting go
         // of the ports, so try them for a moment before taking others.
-        let mut bound = bind_endpoint(&config, secret.clone(), wanted, relay_map.clone(), proxy).await;
+        let mut bound = bind_endpoint(
+            &config,
+            secret.clone(),
+            wanted,
+            relay_map.clone(),
+            proxy,
+            #[cfg(feature = "test-support")]
+            pin_first_path.clone(),
+        )
+        .await;
         for _ in 0..PORT_RETRIES {
             if bound.is_ok() || wanted.is_none() {
                 break;
             }
             tokio::time::sleep(PORT_RETRY_DELAY).await;
-            bound = bind_endpoint(&config, secret.clone(), wanted, relay_map.clone(), proxy).await;
+            bound = bind_endpoint(
+                &config,
+                secret.clone(),
+                wanted,
+                relay_map.clone(),
+                proxy,
+                #[cfg(feature = "test-support")]
+                pin_first_path.clone(),
+            )
+            .await;
         }
         let endpoint = match bound {
             Ok(endpoint) => endpoint,
             Err(e) if config.port == 0 && wanted.is_some() => {
                 tracing::info!(error = %e, "saved ports unavailable; using others");
-                bind_endpoint(&config, secret.clone(), None, relay_map.clone(), proxy).await?
+                bind_endpoint(
+                    &config,
+                    secret.clone(),
+                    None,
+                    relay_map.clone(),
+                    proxy,
+                    #[cfg(feature = "test-support")]
+                    pin_first_path.clone(),
+                )
+                .await?
             }
             Err(e) => return Err(e),
         };
@@ -2965,6 +3036,8 @@ impl Node {
             mirror_stops: Mutex::new(HashMap::new()),
             outgoing_mirror_sessions: Mutex::new(std::collections::HashSet::new()),
             pc_mirror_sessions: Mutex::new(std::collections::HashSet::new()),
+            pc_camera_sessions: Mutex::new(std::collections::HashSet::new()),
+            pc_camera_views: Mutex::new(std::collections::HashSet::new()),
             watch_offers: Mutex::new(HashMap::new()),
             webcam_stops: Mutex::new(HashMap::new()),
             mic_stops: Mutex::new(HashMap::new()),
@@ -3008,6 +3081,8 @@ impl Node {
             transfers: Mutex::new(HashMap::new()),
             runtime: tokio::runtime::Handle::current(),
             away_switch: tokio::sync::Mutex::new(()),
+            #[cfg(feature = "test-support")]
+            pin_first_path,
         });
 
         // Old partial transfers go before anything here can receive: the sweep
@@ -3419,6 +3494,22 @@ impl Node {
     pub fn add_known_addrs(&self, peer: DeviceId, addrs: &[SocketAddr]) {
         self.shared.remember_addrs(&peer, addrs);
         self.shared.wake_supervisor(&peer);
+    }
+
+    /// Tests only (`test-support`): unpins connections that were kept on their
+    /// initial path and advertises this endpoint's bound loopback port as a
+    /// fresh direct address so iroh starts a new NAT-traversal round right away
+    /// (bypassing iroh's 5 s / 60 s re-holepunch intervals if the initial round
+    /// already closed the direct path while pinned).
+    #[cfg(feature = "test-support")]
+    pub async fn unpin_first_path(&self) {
+        if let Some(pinned) = &self.shared.pin_first_path {
+            pinned.store(false, std::sync::atomic::Ordering::Relaxed);
+            if let Some(port) = self.shared.bound_v4_port() {
+                self.shared.endpoint.add_external_addr(SocketAddr::from(([127, 0, 0, 1], port))).await;
+            }
+            self.shared.endpoint.network_change().await;
+        }
     }
 
     /// Tells the core the network may have changed (Wi-Fi switched, resumed
@@ -3850,6 +3941,10 @@ impl Node {
         if toggle == crate::storage::REMOTE_FILES_TOGGLE && !enabled {
             self.shared.storage.lock().unwrap_or_else(|e| e.into_inner()).remove_remote_peer(&peer);
         }
+        // The app stops a webcam view that's on (it knows which share is the webcam).
+        if toggle == crate::mirror::PC_CAMERA_TOGGLE && !enabled {
+            lock(&self.shared.pc_camera_sessions).remove(&peer);
+        }
         if (toggle == crate::mirror::TOGGLE || toggle == crate::mirror::PC_MIRROR_TOGGLE) && !enabled {
             if toggle == crate::mirror::PC_MIRROR_TOGGLE {
                 lock(&self.shared.pc_mirror_sessions).remove(&peer);
@@ -3862,6 +3957,13 @@ impl Node {
             }
             if !sessions_to_stop.contains(&crate::MIRROR_SCREEN) {
                 sessions_to_stop.push(crate::MIRROR_SCREEN);
+            }
+            // The screen's permission doesn't reach the webcam: a phone viewing
+            // it keeps viewing (`pc_camera` stops that).
+            if toggle == crate::mirror::PC_MIRROR_TOGGLE && lock(&self.shared.pc_camera_views).contains(&peer)
+            {
+                sessions_to_stop.retain(|s| *s != crate::MIRROR_SCREEN);
+                self.shared.record_outgoing_mirror_session(peer, crate::MIRROR_SCREEN);
             }
             let platform = self.shared.platform.clone();
             let local_sessions = sessions_to_stop.clone();
@@ -3921,6 +4023,28 @@ impl Node {
             set.insert(peer);
         } else {
             set.remove(&peer);
+        }
+    }
+
+    /// Lets `peer` view this PC's webcam until it disconnects ("Allow once").
+    pub fn set_pc_camera_session_allowed(&self, peer: DeviceId, allowed: bool) {
+        let mut set = lock(&self.shared.pc_camera_sessions);
+        if allowed {
+            set.insert(peer);
+        } else {
+            set.remove(&peer);
+        }
+    }
+
+    /// Says whether `peer` views this PC's webcam (`camera`) or its screen,
+    /// for a view this PC started itself (its Allow on the consent prompt):
+    /// the phone's stop then ends that view's own one-time allow.
+    pub fn set_pc_camera_view(&self, peer: DeviceId, camera: bool) {
+        let mut views = lock(&self.shared.pc_camera_views);
+        if camera {
+            views.insert(peer);
+        } else {
+            views.remove(&peer);
         }
     }
 
@@ -4170,6 +4294,13 @@ impl Node {
     /// in another Android profile, on the same device: that one receives).
     pub fn localsend_receiving(&self) -> bool {
         self.shared.localsend.receiving()
+    }
+
+    /// Tests only (the `test-support` feature): the TCP port the LocalSend
+    /// server actually bound to (useful with `localsend_ephemeral_port`).
+    #[cfg(feature = "test-support")]
+    pub fn localsend_bound_port(&self) -> u16 {
+        self.shared.localsend.bound_port()
     }
 
     /// Returns the LocalSend peers currently discovered on the local network.
@@ -4772,6 +4903,9 @@ impl Node {
     pub async fn mirror_end(&self, peer: DeviceId, mirroring: u32, reason: Option<String>) {
         let reason = reason.map(|r| crate::mirror::cap_reason(&r)).filter(|r| !r.is_empty());
         self.shared.stop_showing(&peer, mirroring);
+        if mirroring == crate::MIRROR_SCREEN {
+            lock(&self.shared.pc_camera_views).remove(&peer);
+        }
         if let Ok(session) = self.connected(&peer) {
             let _ = crate::mirror::stop(&session, mirroring, reason).await;
         }
@@ -6928,6 +7062,7 @@ async fn bind_endpoint(
     ports: Option<Ports>,
     relay_map: RelayMap,
     proxy: Option<&url::Url>,
+    #[cfg(feature = "test-support")] pin_first_path: Option<Arc<std::sync::atomic::AtomicBool>>,
 ) -> Result<Endpoint> {
     let tuning = config.transport;
     let controller: std::sync::Arc<dyn iroh::endpoint::ControllerFactory + Send + Sync> = match tuning
@@ -6967,8 +7102,8 @@ async fn bind_endpoint(
         builder = builder.proxy_url(proxy.clone());
     }
     #[cfg(feature = "test-support")]
-    if config.pin_first_path {
-        builder = builder.path_selector(std::sync::Arc::new(crate::test_support::PinFirstPath));
+    if let Some(pinned) = pin_first_path {
+        builder = builder.path_selector(std::sync::Arc::new(crate::test_support::PinFirstPath::new(pinned)));
     }
     if !config.away_mode || ports.is_some() {
         builder = builder.clear_ip_transports();

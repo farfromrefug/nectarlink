@@ -1827,6 +1827,9 @@ pub mod mirror {
     pub const MAX_APP_USER: u32 = 100_000;
     pub const WINDOWS: &str = "mirror.windows";
     pub const MAX_WINDOWS: usize = 64;
+    /// Offered by PCs that stream their webcam to a phone viewing them
+    /// instead of their screen (`MirrorStart::camera`).
+    pub const CAMERA: &str = "mirror.camera";
     pub const MAX_PREVIEW_BYTES: usize = 48 * 1024;
 }
 
@@ -2002,6 +2005,10 @@ pub struct MirrorStart {
     /// [`mirror::NOTIFICATION_LINK`]; others ignore it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notification_key: Option<String>,
+    /// The PC's webcam instead of its screen (`session == SCREEN`, view
+    /// only, no sound), sent to a PC that offers [`mirror::CAMERA`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub camera: bool,
 }
 
 /// Never prints the notification key (protocol v0 §11).
@@ -2023,6 +2030,7 @@ impl std::fmt::Debug for MirrorStart {
             .field("window", &self.window)
             .field("no_prompt", &self.no_prompt)
             .field("notification_key", &self.notification_key.is_some())
+            .field("camera", &self.camera)
             .finish()
     }
 }
@@ -2030,6 +2038,19 @@ impl std::fmt::Debug for MirrorStart {
 impl MirrorStart {
     /// The screen without an app, or an app with a session of its own.
     pub fn is_valid(&self) -> bool {
+        if self.camera {
+            return self.session == mirror::SCREEN
+                && self.app.is_none()
+                && self.app_user.is_none()
+                && self.notification_key.is_none()
+                && self.watch.is_none()
+                && self.display.is_none()
+                && self.window.is_none()
+                && !self.audio
+                && !self.sound_only
+                && !self.stay_awake
+                && !self.screen_off;
+        }
         if let Some(window) = &self.window {
             return valid_mirror_window_id(window)
                 && self.session == mirror::SCREEN
@@ -2908,6 +2929,32 @@ pub struct WebcamConfig {
     /// say, and fall back to 1080p themselves when asked for 4K it can't do.
     #[serde(default = "default_webcam_max_height")]
     pub max_height: u32,
+    /// Where the picture sits inside the frame, when the phone fits it inside
+    /// the canvas with bars around it (a portrait picture in a landscape
+    /// frame). Absent when the picture fills the frame, and from phones that
+    /// don't say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picture: Option<WebcamPicture>,
+}
+
+/// The part of a webcam frame that holds the camera's picture, in pixels from
+/// the frame's top left; the rest of the frame is letterbox bars.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WebcamPicture {
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+}
+
+impl WebcamPicture {
+    /// Whether the rectangle is non-empty and inside a `width` x `height` frame.
+    pub fn fits(&self, width: u32, height: u32) -> bool {
+        self.width > 0
+            && self.height > 0
+            && self.x.checked_add(self.width).is_some_and(|right| right <= width)
+            && self.y.checked_add(self.height).is_some_and(|bottom| bottom <= height)
+    }
 }
 
 fn default_webcam_max_height() -> u32 {
@@ -2931,6 +2978,7 @@ impl WebcamConfig {
             && (1..=8192).contains(&self.height)
             && (self.camera == webcam::CAMERA_BACK || self.camera == webcam::CAMERA_FRONT)
             && (1..=120).contains(&self.fps)
+            && self.picture.is_none_or(|p| p.fits(self.width, self.height))
     }
 }
 
@@ -7489,6 +7537,7 @@ name"
             window: None,
             no_prompt: false,
             notification_key: Some("0|com.example.chat|7|alice|1000".into()),
+            camera: false,
         };
         let printed = format!("{start:?}");
         assert!(!printed.contains("alice"));
@@ -7513,6 +7562,7 @@ name"
             window: None,
             no_prompt: false,
             notification_key: None,
+            camera: false,
         };
         assert!(sound.is_valid());
         assert!(!MirrorStart { audio: false, ..sound.clone() }.is_valid(), "the sound is the point");
@@ -7564,6 +7614,7 @@ name"
             window: None,
             no_prompt: true,
             notification_key: None,
+            camera: false,
         };
         assert!(quiet.is_valid());
         // A newer phone reads it as sent.
@@ -9684,8 +9735,23 @@ name"
             window: None,
             no_prompt: false,
             notification_key: None,
+            camera: false,
         };
         assert!(screen.is_valid());
+        // The PC's webcam: its screen session, view only, nothing else asked.
+        let camera = MirrorStart { audio: false, watch: None, camera: true, ..screen.clone() };
+        assert!(camera.is_valid());
+        let env = Envelope::new(types::MIRROR_START, &camera).unwrap();
+        assert!(Envelope::from_cbor(&env.to_cbor()).unwrap().body::<MirrorStart>().unwrap().camera);
+        let plain =
+            Envelope::new(types::MIRROR_START, &MirrorStart { camera: false, ..camera.clone() }).unwrap();
+        assert!(!plain.to_cbor().windows(6).any(|w| w == b"camera"), "left out unless asked");
+        assert!(!MirrorStart { audio: true, ..camera.clone() }.is_valid(), "no sound with it");
+        assert!(!MirrorStart { watch: Some("Chrome".into()), ..camera.clone() }.is_valid());
+        assert!(!MirrorStart { window: Some("1".into()), ..camera.clone() }.is_valid());
+        assert!(!MirrorStart { display: Some(1), ..camera.clone() }.is_valid());
+        assert!(!MirrorStart { session: 3, ..camera.clone() }.is_valid());
+        assert!(!MirrorStart { session: 3, app: Some("com.example.app".into()), ..camera }.is_valid());
         // Watching is of the PC's screen session only, never with an app.
         assert!(!MirrorStart { session: 3, ..screen.clone() }.is_valid());
         assert!(
@@ -10027,6 +10093,7 @@ name"
             camera: webcam::CAMERA_BACK.into(),
             fps: 30,
             max_height: 1080,
+            picture: None,
         };
         assert!(cfg.is_valid());
         assert_eq!(WebcamConfig::from_cbor(&cfg.to_cbor()).unwrap(), cfg);
@@ -10034,7 +10101,25 @@ name"
         assert!(hevc.is_valid());
         assert_eq!(WebcamConfig::from_cbor(&hevc.to_cbor()).unwrap(), hevc);
         assert!(!WebcamConfig { codec: "vp8".into(), ..cfg.clone() }.is_valid());
-        assert!(!WebcamConfig { width: 0, ..cfg }.is_valid());
+        assert!(!WebcamConfig { width: 0, ..cfg.clone() }.is_valid());
+
+        // The picture inside a letterboxed frame: a 9:16 picture in 1920x1080.
+        let boxed = WebcamConfig {
+            width: 1920,
+            height: 1080,
+            picture: Some(WebcamPicture { x: 656, y: 0, width: 608, height: 1080 }),
+            ..cfg.clone()
+        };
+        assert!(boxed.is_valid());
+        assert_eq!(WebcamConfig::from_cbor(&boxed.to_cbor()).unwrap(), boxed);
+        // A picture that is empty or reaches outside the frame is refused.
+        for (x, y, width, height) in [(0, 0, 0, 10), (0, 0, 10, 0), (1900, 0, 100, 1080), (0, 1, 1920, 1080)]
+        {
+            let bad = WebcamConfig { picture: Some(WebcamPicture { x, y, width, height }), ..boxed.clone() };
+            assert!(!bad.is_valid(), "{x},{y} {width}x{height}");
+        }
+        // Without it, nothing is on the wire for a phone before the field existed to read.
+        assert!(!String::from_utf8_lossy(&cfg.to_cbor()).contains("picture"));
 
         // A phone before 0.1.5 doesn't say what its camera can do: 4K stays offered.
         #[derive(Serialize)]

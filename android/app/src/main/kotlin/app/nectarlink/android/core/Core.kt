@@ -194,6 +194,7 @@ class Core(context: Context, private val scope: CoroutineScope) : EventListener 
         nameOf = { pc -> _state.value.nameOf(pc).orEmpty() },
         onKeyboardFromPc = { pc, on -> setKeyboardFromPc(pc, on) },
         onClipboardSynced = { startupClipboardGate.onLiveActivity(Elevated.helperGeneration) },
+        onAppWindowInputBlocked = { pc, session -> notifyInputBlocked(pc, session) },
     )
     private val storage = PhoneStorage(this.context) { path ->
         enqueueNotificationOp { it.storageChanged(path) }
@@ -598,7 +599,7 @@ class Core(context: Context, private val scope: CoroutineScope) : EventListener 
                 usbPort = 53319u.toUShort(),
             )
             val started = try {
-                NectarlinkNode.start(options, GuardedPlatform(context, platform), KeystoreKeyProtector(), this@Core)
+                NectarlinkNode.start(options, GuardedPlatform(context, platform), KeystoreKeyProtector(context), this@Core)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1098,10 +1099,19 @@ class Core(context: Context, private val scope: CoroutineScope) : EventListener 
     val recordings = RecordingsStore(this.context)
 
     // An exception here would reach the core as a panic: caught and recorded instead.
+    // A VirtualMachineError (e.g. OutOfMemoryError) is recorded before rethrowing, as
+    // GuardedPlatform does (#1491).
     override fun onEvent(event: Event) {
         try {
             handle(event)
-        } catch (e: Exception) {
+        } catch (e: VirtualMachineError) {
+            try {
+                app.nectarlink.android.diag.Crashes.fatal(context, "Core.onEvent", e)
+            } catch (_: Throwable) {
+                // The heap may be full: the error itself matters more.
+            }
+            throw e
+        } catch (e: Throwable) {
             app.nectarlink.android.diag.Crashes.caught(context, "Core.onEvent", e)
         }
     }
@@ -2799,9 +2809,16 @@ class Core(context: Context, private val scope: CoroutineScope) : EventListener 
 
     /** Elevated's taps are refused: tells the PC that sent the last ones what to turn on. */
     fun onElevatedInputBlocked() {
-        // Assist takes the PC's input from now on (#1288), so the PC isn't told the phone ignores it.
-        if (InputService.running) return
         val (pcId, session) = PhonePlatform.lastMirrorInput ?: return
+        val appWindow = session != PhonePlatform.SCREEN
+        // Assist takes the PC's input on the phone's own screen (#1288), not in app windows (#1509).
+        if (!Elevated.shouldNotifyInputBlocked(InputService.running, appWindow)) return
+        if (appWindow && !Elevated.markAppWindowInputBlockedNotified(pcId, session)) return
+        notifyInputBlocked(pcId, session)
+    }
+
+    /** Tells a PC that the phone refused Elevated's input for [session] (#1509). */
+    fun notifyInputBlocked(pcId: String, session: UInt) {
         scope.launch(Dispatchers.IO) {
             runCatching { node?.mirrorInputBlocked(pcId, session) }
         }
@@ -4114,7 +4131,8 @@ class Core(context: Context, private val scope: CoroutineScope) : EventListener 
     /**
      * Asks a paired PC to start streaming its desktop screen to this phone (`mirror.start`,
      * session 0), or with [watch], what that PC player plays, with its sound (Play on phone).
-     * With [sound] (Sound on phone), the PC's sound comes with its screen.
+     * With [sound] (Sound on phone), the PC's sound comes with its screen. With [camera], the
+     * PC's webcam instead of its screen (`mirror.camera`): view only, without sound.
      */
     fun startPcMirror(
         id: String,
@@ -4126,6 +4144,7 @@ class Core(context: Context, private val scope: CoroutineScope) : EventListener 
         clearCachedVideo: Boolean = false,
         sound: Boolean = false,
         window: String? = null,
+        camera: Boolean = false,
     ): Job? = enqueuePcMirrorRequest { node ->
         _pcMirrorCaptureFailed.compareAndSet(id, null)
         if (_pcMirrorSecureScreen.value?.pcId == id) _pcMirrorSecureScreen.value = null
@@ -4137,12 +4156,17 @@ class Core(context: Context, private val scope: CoroutineScope) : EventListener 
                 fps.coerceIn(10, if (watch == null) 90 else 60).toUInt(),
                 bitrate.coerceIn(500_000, 20_000_000).toUInt(),
                 watch,
-                display?.takeIf { window == null }?.toUInt(),
-                sound && window == null,
-                window,
+                display?.takeIf { window == null && !camera }?.toUInt(),
+                sound && window == null && !camera,
+                window.takeIf { !camera },
+                camera,
             )
         } catch (e: NectarlinkException) {
-            if (window != null) _pcMirrorCaptureFailed.value = id
+            // A webcam the PC hasn't allowed yet is waiting on its prompt, not failed:
+            // once allowed there, the stream arrives without asking again.
+            if (window != null || (camera && e !is NectarlinkException.Denied)) {
+                _pcMirrorCaptureFailed.value = id
+            }
             _messages.tryEmit(describe(e))
         }
     }
